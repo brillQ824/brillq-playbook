@@ -20,14 +20,14 @@ The `main` branch and the latest release.
 - an installation that overwrites or loses your changes, or writes outside the folder you chose;
 - a skill made by a stranger that makes `validate` run something, read files outside the skill folder, or take endless time.
 
-In every brillQ library also: a report page that runs a script or loads something, input that reaches the terminal as a control sequence, and a small input that keeps the tool busy without end or fills the memory.
+In every brillQ library also: a report page that runs a script or loads something, a report written over a file that is not an earlier report, input that reaches the terminal as a control sequence, and a small input that keeps the tool busy without end or fills the memory.
 
 ## What it touches
 
 | | |
 |---|---|
 | Network | none |
-| Files | `install` writes into the skills folder you choose, keeps its record there (`.brillq-playbook.json`) and moves folders that it replaces to `.skill-backups` next to it; `validate` reads the skill folders you name and no file outside them: where a link leaves the folder it only looks whether something is there, and of the folders next to a skill it only reads the names; `benchmark` reads the workspace and writes `benchmark.json` there |
+| Files | `install` writes into the skills folder you choose, keeps its record there (`.brillq-playbook.json`) and moves folders that it replaces to `.skill-backups` next to it; `validate` reads the skill folders you name and no file outside them: where a link leaves the folder it only looks whether something is there, and of the folders next to a skill it only reads the names; `benchmark` reads the workspace and writes `benchmark.json` there. `--report FILE` writes one report, never over a file that is not an earlier report |
 | Programs | none: scripts in skills are never run |
 | Environment | `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE` and `TERM` for the colours, `BRILLQ_DEBUG` to show full errors |
 | Data run as code | never: no `eval`, `exec` or `pickle` |

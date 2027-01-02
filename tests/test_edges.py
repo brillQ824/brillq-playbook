@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -72,13 +73,46 @@ def test_files_that_are_not_text_are_compared_byte_by_byte(tmp_path):
     assert first["picture.png"] != tree_hashes(folder)["picture.png"] and first["SKILL.md"] == tree_hashes(folder)["SKILL.md"]
 
 
-def test_working_folders_of_a_killed_process_are_cleared_after_a_day(tmp_path):
-    old, young = tmp_path / ".brillq-playbook-old", tmp_path / ".brillq-playbook-young"
-    for folder in (old, young):
-        folder.mkdir()
+def test_working_folders_of_a_killed_process_are_cleared_after_a_day(tmp_path, monkeypatch):
+    with monkeypatch.context() as killed:
+        killed.setattr(shutil, "rmtree", lambda *_, **__: None)  # an install that is killed clears nothing away
+        install_function(bundled()[:1], tmp_path, "0.1.0")
+    [old] = tmp_path.glob(".brillq-playbook-*")
+    install_function(bundled()[1:2], tmp_path, "0.1.0")
+    assert old.exists()
     os.utime(old, (time.time() - 90000,) * 2)
-    assert install_function(bundled()[:1], tmp_path, "0.1.0")[0].status == "installed"
-    assert not old.exists() and young.exists()
+    install_function(bundled()[2:3], tmp_path, "0.1.0")
+    assert not old.exists() and not list(tmp_path.glob(".brillq-playbook-*"))
+
+
+def test_installing_never_deletes_a_folder_of_the_user(tmp_path):
+    """The promise of the README, also for a folder with a name like those that an install works in."""
+    mine = [tmp_path / name for name in (".brillq-playbook-notes", ".brillq-playbook-abcdefgh", "brillq-playbook-x", bundled()[0].name)]
+    for folder in mine:
+        folder.mkdir()
+        (folder / "notes.md").write_text("mine", encoding="utf-8")
+        os.utime(folder, (time.time() - 90000,) * 2)
+    results = install_function(bundled(), tmp_path, "0.1.0")
+    assert results[0].status == "skipped" and all((folder / "notes.md").read_text(encoding="utf-8") == "mine" for folder in mine)
+    [replaced] = install_function(bundled()[:1], tmp_path, "0.1.0", force=True)
+    assert replaced.backup and (replaced.backup / "notes.md").read_text(encoding="utf-8") == "mine"
+
+
+def test_a_folder_that_cannot_be_moved_stays_and_leaves_no_copy(tmp_path, monkeypatch):
+    target, skill = tmp_path / "skills", bundled()[0]
+    (target / skill.name).mkdir(parents=True)
+    (target / skill.name / "notes.md").write_text("mine", encoding="utf-8")
+    real = os.rename
+
+    def refused(source, dest, **options):
+        if Path(source).name == skill.name:
+            raise PermissionError(13, "Permission denied", str(source))
+        real(source, dest, **options)
+
+    monkeypatch.setattr(os, "rename", refused)
+    with pytest.raises(PermissionError):
+        install_function([skill], target, "0.1.0", force=True)
+    assert [path.name for path in (target / skill.name).iterdir()] == ["notes.md"] and not list(tmp_path.glob(".skill-backups/*"))
 
 
 def test_a_first_install_that_fails_leaves_nothing(tmp_path, monkeypatch):
@@ -152,11 +186,11 @@ def test_files_outside_the_skill_are_never_read(tmp_path):
 
 
 def test_a_file_made_to_be_slow_is_checked_as_fast_as_any_other(tmp_path):
-    began = time.monotonic()
+    began = time.process_time()
     for number, unit in enumerate(("[x](", "![", "a-", "1-", "[x](a ")):
         validate_skill(make_skill(tmp_path / str(number), body=unit * (40_000 // len(unit))))
     validate_skill(make_skill(tmp_path / "path", body="references/" + "a/" * 100_000 + "b.md"))
-    assert time.monotonic() - began < 30  # minutes when the time grows with the square of the length
+    assert time.process_time() - began < 30  # minutes when the time grows with the square of the length
 
 
 def test_test_cases_that_need_files_from_elsewhere(tmp_path):

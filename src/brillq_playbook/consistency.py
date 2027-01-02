@@ -322,6 +322,8 @@ UNITS = content("""second minute hour day week word character line sentence para
 row space file""")
 NAMING = content("""branch file folder directory function method command tool skill api library package class module option flag field itself own explicitly simply actually
 really""")  # words that only say what kind of thing is meant
+MUCH = LITTLE | frozenset(words("""under below above over within most least than maximum minimum max min only exactly around roughly nearly almost first last next
+another after before between until then not no"""))  # a number behind these says how much
 COUNTED = content(" ".join(VERBS)) | content("indent sleep reply pause communicate speak draft compose")
 CHOSEN = content("use prefer choose pick")
 EQUAL = dict.fromkeys(content("reply respond"), stem("answer"))
@@ -438,6 +440,17 @@ def bounds(passage: Passage) -> tuple[Bound, ...]:
     return tuple(found)
 
 
+def _names(passage: Passage) -> set[str]:
+    """The numbers that are the name of something, as in "page 2" and "step 2". In "2 spaces" and "a length of 100" they say how much."""
+    spoken, found = ["", "", *passage.words, ""], set()
+    for first, before, word, after in zip(spoken, spoken[1:], spoken[2:], spoken[3:], strict=False):
+        asks = before in VERBS and first not in VERBS  # "retry 3 times", but not "check test 3"
+        counts = asks or before in MUCH or (after.endswith("s") and stem(after) in UNITS)
+        if word.isdigit() and before and not counts:
+            found.add(word)
+    return found
+
+
 def _apart(one: Passage, other: Passage, about: frozenset[str]) -> bool:
     """Whether the headings and lists that the two stand in name something else: then both can be right."""
     return bool((content(" ".join(one.under)) ^ content(" ".join(other.under))) - USUAL - about)
@@ -456,6 +469,9 @@ def contradictions(found: list[Passage], outside: int = 0) -> list[Contradiction
         later, earlier = max(one, other), min(one, other)
         if table[later] == table[earlier] >= 0:
             return  # the rows of a table stand for different cases
+        mine, theirs = _names(found[later]), _names(found[earlier])
+        if mine and theirs and mine != theirs:
+            return  # what holds for page 2 says nothing about page 1
         together = not _apart(found[later], found[earlier], about)
         if later != earlier and (together or elsewhere):
             pairs.setdefault((later, earlier), Contradiction(found[later], found[earlier], together))

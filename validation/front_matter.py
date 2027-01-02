@@ -15,14 +15,16 @@ from brillq_playbook.frontmatter import parse
 
 KEYS = ["name", "description", "license", "metadata", "version", "a b", "x-y", "a.b/c", '"q k"', "'s k'", "k1", "\u00e9"]
 WORDS = ["Reads", "files", "a:b", "http://x.y/z", "it's", 'say "hi"', "50%", "a#b", "-x", "(one)", "two,three", "x=y", "\u00e9", "1.0", "true", "2026-01-02",
-         "~", "C:\\dir", "@me", "*", "&", "!", "{x}", "[y]", "a]", "b}", "what?", "::", "-", "?"]
+         "~", "C:\\dir", "@me", "*", "&", "!", "{x}", "[y]", "a]", "b}", "what?", "::", "-", "?", "a\u00a0b", "\u3000x", "50\u202f%"]
 SHORT = ["b", "1.0", '"x, y"', "'z'", "a b", "c:d", "x.y"]
-DAMAGE = [*" \t\n:#-'\"{}[],|>&*?!%@`\\", ": ", " #", "\n  ", "- "]
+ODD = "\u00a0\u2003\u3000\ufeff\u0085\u2028\u2029\x0b\x0c\x1b\x7f\x92"  # they look like a space, end a line for some parsers only, or may not stand in YAML
+DAMAGE = [*" \t\n:#-'\"{}[],|>&*?!%@`\\", ": ", " #", "\n  ", "- ", *ODD]
 ALONE = re.compile(r"(?:^|[\s{,])[?-](?=[\s,}]|$)", re.MULTILINE)  # a key after "?", which YAML allows, or a lone "-" in braces, which only PyYAML takes
 
 
 SAME, LISTS, LISTS_NOT, BOTH = "read the same by both", "with a list or a deeper mapping, and reported", "with a list or a deeper mapping, and not reported", "refused by both"
-OURS_UNUSUAL, OURS, PYYAML = "refused by the library only, with a tag, an anchor, a key twice or a lone ? or -", "refused by the library only", "refused by PyYAML only"
+OURS_UNUSUAL = "refused by the library only, with a tag, an anchor, a key twice, a lone ? or - or a sign that parsers of YAML 1.1 and 1.2 read differently"
+OURS, PYYAML = "refused by the library only", "refused by PyYAML only"
 OTHERWISE = "read differently"
 OUTCOMES = (SAME, BOTH, LISTS, OURS_UNUSUAL, LISTS_NOT, OURS, PYYAML, OTHERWISE)
 
@@ -112,13 +114,17 @@ def flat(data: object) -> bool:
 
 
 def unusual(text: str) -> bool:
-    """YAML that a skill does not need and that the library refuses: tags, anchors, a key that stands there twice or after "?"."""
-    if ALONE.search(text) or any(isinstance(token, (yaml.TagToken, yaml.AnchorToken, yaml.AliasToken)) for token in yaml.scan(text)):
+    """YAML that a skill does not need and that the library refuses: tags, anchors, a key that stands there twice or after "?",
+    a line break that YAML 1.2 has no more, and a lone = or <<, which mean something of their own in YAML 1.1 only."""
+    if ALONE.search(text) or re.search("[\x85\u2028\u2029]", text) or any(isinstance(token, (yaml.TagToken, yaml.AnchorToken, yaml.AliasToken)) for token in yaml.scan(text)):
         return True
     try:
         yaml.load(text, Once)
+        yaml.safe_load(text)  # stops at = and at <<
     except yaml.YAMLError:
         return True
+    except ValueError:  # an impossible date, which is a text like any other here
+        pass
     return False
 
 
@@ -131,7 +137,7 @@ def compare(job: tuple[int, int]) -> dict[str, int]:
         if not text.strip() or any(line.rstrip() in ("---", "...") or line.startswith(("--- ", "... ")) for line in text.split("\n")):
             continue  # its end would be somewhere else
         try:
-            theirs = yaml.load(text + "\n", yaml.BaseLoader) or {}  # reads every value as a text
+            theirs = yaml.load(f"---\n{text}\n", yaml.BaseLoader) or {}  # reads every value as a text
         except (yaml.YAMLError, ValueError):
             theirs = None
         read = parse(f"---\n{text}\n---\n")

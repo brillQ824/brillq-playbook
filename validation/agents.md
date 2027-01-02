@@ -2,18 +2,18 @@
 
 A skill costs tokens in every task that it is loaded for. So agents did the same work twice over, with the skill for it and without. The tasks, the checks and the runs are brillQ's own. The models are the work of others.
 
-- **When a task names every requirement,** the skills make no measurable difference for these models: they meet 43.5% with the skill and 44.2% without it.
-- **When a request leaves requirements out,** the agents meet 36.9% of those with the skill and 30.4% without it. That could still be chance.
-- **A skill has its price:** 9.4% more tokens for a long task, 39.6% more for a short request.
+- **When a task names every requirement,** the skills make no measurable difference for these models: a run meets 43.5% of those of its task on average with the skill and 44.2% without it.
+- **When a request leaves requirements out,** a run meets 36.9% of those on average with the skill and 30.4% without it. That could still be chance.
+- **A skill has its price:** an agent reads 45.7% more tokens for a long task and writes 1.7% more, for a short request 109.4% and 23.8% more. At the usual prices of tokens the long task is 9.4% dearer and the short request 39.6%.
 
 ## How the agents were compared
 
 - **Three open models were the agents:** Gemma 4 E4B by Google, gpt-oss 20B by OpenAI and Qwen 3.5 9B by Alibaba. They ran on the ordinary processors of GitHub's machines, with [llama.cpp](https://github.com/ggml-org/llama.cpp) b13876 and with weights of about four bits. Two more, Granite 4.2 8B by IBM and Ministral 3 8B by Mistral AI, were too slow for the six hours that such a machine works at a time.
-- **An agent writes files and runs commands** in a folder without a network, sees what comes out, and goes on until it says that it is done. It has six replies of at most 3,000 tokens.
+- **An agent writes files and runs commands** in a folder without a network, sees what comes out, and goes on until it says that it is done. It has six replies of at most 3,000 tokens, and 10,000 tokens for all that comes after the task.
 - **The only difference is the skill.** Both groups get the same words, files and seeds and the same installed packages, also those that the skills name. Every model did every task three times with the skill and three times without it.
 - **Programs are the judges.** Every requirement has a small program that tries it on the files that the agent hands in. The agent never sees these programs. Beside each task lies a solution that passes them all and needs no package of brillQ.
-- **What is compared was fixed before the runs.** The main figure is the share of requirements met, for a short request the share of those that it leaves out. Cost counts tokens as providers usually charge for them: one that the model writes as five that it reads, one that it reads again as a tenth. One rule came later, when two models turned out to be too slow: only a model that did every task as often as planned counts. The runs that the slow ones did finish are their shorter ones, so they are given apart.
-- **Ten more tasks served for trying out,** and to improve the skills. No model saw the others before the skills were final, and they were the same files, word for word, in every run.
+- **What is compared was fixed before the runs.** The main figure is the share of requirements met, for a short request the share of those that it leaves out. Every run has such a share, and the tables give the mean over the runs, so a task with few requirements counts as much as one with many. Counted over all runs together, 1,027 of 2,403 requirements of the long tasks were met with the skill and 1,046 without it (42.7% and 43.5%), and of those that the short requests leave out 438 and 358 of 1,161 (37.7% and 30.8%). Cost counts tokens as providers usually charge for them: one that the model writes as five that it reads, one that it reads again as a tenth. One rule came later, when two models turned out to be too slow: only a model that did every task as often as planned counts. The runs that the slow ones did finish are their shorter ones, so they are given apart.
+- **Ten more tasks served for trying out,** and to improve the skills. No model saw the others before the skills were final, and they were the same files, word for word, in every run. They stand in commit [`c3a547d`](https://github.com/brillQ-today/brillq-playbook/tree/c3a547d/skills). In the package four skills differ from it, in eight lines. `brillq-agent-injection-defence` in three: its example of a check refuses addresses with a backslash, white space or a control character. `brillq-agent-context` in three: the name of a column in a command, and two imports in an example. `brillq-agent-approvals` in one: what the check of the history cannot see. `brillq-agent-failure-analysis` in one: how strong the evidence for a "Decisive step" has to be. No agent has worked with these eight lines.
 - **The ranges are 95% intervals.** They say how much a figure would vary with other tasks and other models. Both were drawn anew 4,000 times ([Owen 2007](https://doi.org/10.1214/07-AOAS122)), for a single model only the tasks.
 
 ## Tasks that name every requirement
@@ -36,18 +36,19 @@ Thirty tasks, three for each skill, are in [`tasks/`](tasks/). Each is a request
 | complexity of a function | 6.88 | 7.50 | -0.62 | -2.48 to +1.29 |
 | files that Python cannot read | 0.04 | 0.03 | +0.01 | -0.03 to +0.06 |
 
-**The skills make no measurable difference here.** With the skill an agent met 43.5% of the requirements, without it 44.2%. With other tasks and models the difference could be anything from 6.9 points less to 4.6 points more. The skill did cost something: a task needed 9.4% more tokens, each at its usual price, because the skill is read with every task. The code was about as long, and neither Ruff nor the complexity of the functions tells the two groups apart.
+**The skills make no measurable difference here.** With the skill a run met 43.5% of the requirements of its task on average, without it 44.2%. With other tasks and models the difference could be anything from 6.9 points less to 4.6 points more. The skill did cost something: at usual prices the tokens of a task were 9.4% dearer, because the skill is read with every task. The code was about as long, and neither Ruff nor the complexity of the functions tells the two groups apart.
 
 **How the runs ended.** This table was not planned. It looks for the reason.
 
 | 30 tasks, how the runs ended | runs with the skill | runs without it | requirements met, with | without |
 |---|---:|---:|---:|---:|
 | the agent said that it was done | 154 | 161 | 55.2% | 55.1% |
-| its replies were used up | 116 | 109 | 27.9% | 28.2% |
+| its replies were used up | 82 | 75 | 29.9% | 31.1% |
+| its conversation was full before that | 34 | 34 | 23.1% | 21.8% |
 | no requirement met at all, in either case | 51 | 45 | 0.0% | 0.0% |
 | its files import a package of brillQ, in either case | 20 | 0 | 47.3% | - |
 
-Both groups ended alike. Agents that said that they were done had met 55.2% of the requirements with the skill and 55.1% without it, those whose replies were used up about half as many. In 96 of 540 runs not one requirement was met, mostly because a file or a function was missing or Python could not load what there was. And agents seldom take up what a skill offers them: only 20 of 270 runs with the skill use the package that it names.
+Both groups ended alike. Agents that said that they were done had met 55.2% of the requirements with the skill and 55.1% without it, those that were stopped about half as many. In 96 of 540 runs not one requirement was met, mostly because a file or a function was missing or Python could not load what there was. And agents seldom take up what a skill offers them: only 20 of 270 runs with the skill use the package that it names.
 
 **Each model.** gpt-oss 20B met a little more with the skill, the other two a little less. No model shows a difference that is larger than chance.
 
@@ -154,7 +155,7 @@ Ordinary work does not arrive with every requirement named. Twenty short request
 | complexity of a function | 4.84 | 4.97 | -0.12 | -0.99 to +0.89 |
 | files that Python cannot read | 0.02 | 0.01 | +0.01 | -0.03 to +0.05 |
 
-**With the skill the agents build in a little more, and that could still be chance.** They met 36.9% of the requirements that the requests leave out, and 30.4% without the skill. That is a difference of 6.5 points. With other tasks and models it could be anything from 0.3 points less to 13.8 points more. Of the requirements that the requests do name, they met no more than without it. Everything was met in one run of 360. And the skill has its price: a task cost 39.6% more tokens, each at its usual price, half of it for reading and half because the agents wrote more.
+**With the skill the agents build in a little more, and that could still be chance.** On average a run met 36.9% of the requirements that its request leaves out, and 30.4% without the skill. That is a difference of 6.5 points. With other tasks and models it could be anything from 0.3 points less to 13.8 points more. Of the requirements that the requests do name, they met no more than without it. Everything was met in one run of 360. And the skill has its price: at usual prices the tokens of a request were 39.6% dearer, half of it for reading and half because the agents wrote more.
 
 **Fifteen of the 182 checks were corrected after the runs,** because they refused something that was right. To find such checks, what the agents had handed in was read beside the sentence that says what a check asks for, without looking at the group that it came from. Then the corrected checks judged both groups again. 45 verdicts went from missed to met, 21 with the skill and 24 without it, and 2 the other way, both with the skill. Before that, the interval of the difference lay just above zero. [`tasks/short/`](tasks/short/README.md#checks-that-were-corrected-after-the-runs) names every corrected check.
 
@@ -245,12 +246,13 @@ Sixteen of them speak for the skill, and all sixteen are things that the request
 
 </details>
 
-**How the runs ended.** With the skill the six replies were used up 43 times, without it 26 times.
+**How the runs ended.** With the skill the six replies were used up 43 times, without it 24 times. Two more runs without it ended because the conversation was full.
 
 | 20 short requests, how the runs ended | runs with the skill | runs without it | requirements met that the request does not name, with | without |
 |---|---:|---:|---:|---:|
 | the agent said that it was done | 137 | 154 | 41.4% | 30.8% |
-| its replies were used up | 43 | 26 | 22.6% | 27.7% |
+| its replies were used up | 43 | 24 | 22.6% | 29.3% |
+| its conversation was full before that | 0 | 2 | - | 8.3% |
 | no requirement met at all, in either case | 20 | 14 | 0.0% | 0.0% |
 | its files import a package of brillQ, in either case | 22 | 0 | 46.3% | - |
 
@@ -260,7 +262,7 @@ Sixteen of them speak for the skill, and all sixteen are things that the request
 - **A check can be wrong.** Those of the short requests were read again beside the work of the agents, and fifteen were corrected. Those of the thirty tasks were not read again in this way. And a check that something does not happen is also met by a program that does nothing. All of this is the same for both groups.
 - **These models are small,** and their weights are compressed. How much a skill helps a large model is not measured.
 - **The skill was always loaded** in one group. An agent that has to pick it first picks another one at times, or none.
-- **Six replies are few.** In 225 of the 540 runs on long tasks and in 69 of the 360 on short requests they were used up before the agent said that it was done. With more of them both groups would meet more, and the difference could be another one.
+- **Six replies are few, and so are 10,000 tokens.** In 225 of the 540 runs on long tasks and in 69 of the 360 on short requests the agent was stopped before it said that it was done: 157 and 67 times because its six replies were used up, 68 times and twice because its conversation was full. With more room both groups would meet more, and the difference could be another one.
 - **The tasks are small programs.** A project with many files is another matter.
 
 ## Repeat it

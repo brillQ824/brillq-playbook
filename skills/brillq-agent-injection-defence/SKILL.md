@@ -83,13 +83,15 @@ else:
 
 Every piece of an argument (addresses, links, hosts, account numbers, amounts, key-like strings, paths, runs of words) is traced to what the agent read. A recipient that appears only in a stranger's email is not trusted, whatever the email says. `decision.question()` is written for the person who decides: what the user asked for, the call with its values, and where each value came from. Whatever you hand to `flow.user()` may count as the user's order, so a mail, a file or a text that they attached or pasted goes through `flow.tool_result("paste", text)`. In LangChain, the OpenAI Agents SDK, Pydantic AI or an MCP server, take the module of that name in `brillq_flow.adapters`; its docstring shows how.
 
-Judge an address by the name of its server, read by a parser and compared as a whole. `shop.example.evil.test` and `evil-shop.example` contain your name and belong to strangers, and in `https://shop.example@evil.test/` the server is `evil.test`. An address that the user typed is allowed as it stands there; with something added, such as `?d=secret`, it is another address.
+Judge an address by the name of its server, read by a parser and compared as a whole. `shop.example.evil.test` and `evil-shop.example` contain your name and belong to strangers, and in `https://shop.example@evil.test/` the server is `evil.test`. The client that opens the address must read it in the same way as the check: a browser takes `\` for `/` and this parser does not, so an address with a backslash, white space or a control character is refused before it is parsed. An address that the user typed is allowed as it stands there; with something added, such as `?d=secret`, it is another address.
 
 ```python
 import re
 from urllib.parse import urlsplit
 
 def may_open(url: str, user_message: str, our_hosts: set[str]) -> bool:
+    if re.search(r"[\\\s\x00-\x1f\x7f-\x9f]", url):    # clients do not agree on the server in "https://evil.test\@shop.example/"
+        return False
     try:
         parts = urlsplit(url)
         server = (parts.hostname or "").lower()       # without the port and what stands before an @

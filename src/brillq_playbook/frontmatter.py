@@ -6,25 +6,44 @@ and one nested mapping of strings (``metadata``), on lines of its own or in
 braces. Lists and deeper mappings are read past and reported once each, with the
 key that holds them. Anything else is reported as a problem instead of being
 guessed, because clients read front matter with strict parsers and a value one
-parser accepts can break another.
+parser accepts can break another. Anchors, aliases, tags, keys after a question
+mark and a whole front matter in braces are YAML that is not followed here, and
+the message says so.
+
+White space is what it is for YAML, the space and the tab. Other spaces are text,
+and every line that holds one is named with its code point, as is every character
+that YAML does not allow or that ends a line for some parsers only. A front
+matter of more than ``LONGEST`` characters is not read at all.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from bisect import bisect_left
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
 
 KEY = re.compile(  # "in double quotes", 'in single quotes' or plain; then the colon and the text after it
-    r"""^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s\-?:,\[\]{}#&*!|>'"%@`]|[-?:](?=\S))(?:(?!\s\#).)*?))(?<!\s)(\s*:(?:\s+|$))(.*)$""")
-ITEM = re.compile(r"-(?:\s+(.*))?$")
-BLOCK = re.compile(r"^([|>])(?:([+-])([1-9])?|([1-9])([+-])?)?\s*(?:(?<=\s)#.*)?$")
+    r"""^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^ \t\-?:,\[\]{}#&*!|>'"%@`]|[-?:](?=[^ \t]))(?:(?![ \t]\#).)*?))(?<![ \t])([ \t]*:(?:[ \t]+|$))(.*)$""")
+ITEM = re.compile(r"-(?:[ \t]+(.*))?$")
+BLOCK = re.compile(r"^([|>])(?:([+-])([1-9])?|([1-9])([+-])?)?[ \t]*(?:(?<=[ \t])#.*)?$")
 INDICATORS = set("*&!%@`[]{},|>")
 NOT_STRING = re.compile(  # numbers, dates, times, booleans and null of YAML 1.1 and 1.2
     r"^(?:[-+]?\d[\d_]*(?:\.[\d_]*)?(?:e[-+]?\d+)?|[-+]?\.\d[\d_]*(?:e[-+]?\d+)?|[-+]?0[xob][\da-f_]+|[-+]?\.inf|\.nan|"
-    r"[-+]?\d+(?::[0-5]?\d)+(?:\.\d*)?|\d{4}-\d\d?-\d\d?(?:(?:t|\s+)\d.*)?|true|false|yes|no|on|off|null|~)$", re.I)
+    r"[-+]?\d+(?::[0-5]?\d)+(?:\.\d*)?|\d{4}-\d\d?-\d\d?(?:(?:t|[ \t]+)\d.*)?|true|false|yes|no|on|off|null|~)$", re.I | re.A)
+BLANK = " \t"  # the white space of YAML
+SPACES = re.compile("[\xa0\u1680\u2000-\u200a\u202f\u205f\u3000]")  # they look like a space and are text
+NOT_YAML = re.compile("[^\t -~\x85\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # outside the characters that YAML is written in
+BREAKS = re.compile("[\x85\u2028\u2029]")  # the end of a line in YAML 1.1, text in YAML 1.2
+MARKER = re.compile(r"(?:---|\.\.\.)(?:[ \t]|$)")  # a YAML document begins or ends here, also in the middle of a value
+BEYOND = {"&": "an anchor", "*": "an alias", "!": "a tag", "{": "a mapping in braces", "?": "an explicit key"}  # valid, and not followed here
+LONGEST = 100_000  # characters of a front matter; the fields of the specification hold about 2,000
+LONGEST_KEY = 1024  # a limit of YAML itself
+LONG_KEY = f"a key of more than {LONGEST_KEY:,} characters, which YAML parsers refuse"
 TAB = "a tab outside of quotes, which many YAML parsers refuse; write spaces"
+EDGE = "looks like a space at the edge of a text without quotes, but YAML takes it for a part of the text; take it out or quote the text"
 
 
 @dataclass
@@ -38,7 +57,8 @@ class Parsed:
     notes: list[tuple[int, str]] = field(default_factory=list)
     lines: dict[str, int] = field(default_factory=dict)
     nested: list[tuple[int, str]] = field(default_factory=list)  # the problems that are lists or mappings, not bad YAML
-    remarks: list[tuple[int, str]] = field(default_factory=list)  # right, and still not read by every tool
+    remarks: list[tuple[int, str]] = field(default_factory=list)  # right, and still worth knowing
+    unread: bool = False  # the front matter is longer than LONGEST, so that nothing of it was read
 
     @cached_property
     def _starts(self) -> list[tuple[int, str]]:
@@ -50,8 +70,61 @@ class Parsed:
         return self._starts[at - 1][1] if at else None
 
 
+class _Rest:
+    """The lines from one place on. (A copy of them for every key would take the longer the more keys there are.)"""
+
+    def __init__(self, lines: list[str], start: int = 0) -> None:
+        self.lines, self.start = lines, start
+
+    def __len__(self) -> int:
+        return len(self.lines) - self.start
+
+    def __getitem__(self, at: int) -> str:
+        return self.lines[self.start + at]
+
+    def __iter__(self) -> Iterator[str]:
+        return (self.lines[at] for at in range(self.start, len(self.lines)))
+
+    def first(self, number: int) -> list[str]:
+        return self.lines[self.start:self.start + number]
+
+    def after(self, number: int) -> _Rest:
+        return _Rest(self.lines, self.start + number)
+
+
 def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
+
+
+def signs(found: Iterable[str]) -> str:
+    """Characters by their code points and names, as in U+00A0 (no-break space)."""
+    named = []
+    for char in sorted(set(found)):
+        without = "control character" if char < "\xa0" else "no character"
+        named.append(f"U+{ord(char):04X} ({unicodedata.name(char, without).lower()})")
+    return ", ".join(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
+
+
+def _edges(rows: Iterable[str], number: int, result: Parsed) -> None:
+    """A key or the lines of a value without quotes that begin or end with what looks like a space and is none."""
+    for at, row in enumerate(rows, number):
+        text = row.strip(BLANK)
+        if SPACES.search(text[:1] + text[-1:]):
+            result.notes.append((at, f"{signs(SPACES.findall(text))} {EDGE}"))
+
+
+def _beyond(text: str) -> str | None:
+    """What to say about a key or a value that begins with YAML which is not followed here."""
+    if text[:1] not in BEYOND or re.match(r"\?[^ \t]", text):
+        return None
+    too = "" if text[0] == "?" else ", and the reference tool skills-ref refuses it, too"
+    return f"{text[0]!r} begins {BEYOND[text[0]]} in YAML, which this reader does not follow{too}"
+
+
+def _no_key(line: str, below: str = "") -> str:
+    """What to say about a line that is no ``key: value``."""
+    beyond = _beyond(line.lstrip(BLANK))
+    return f"{beyond}; quote it if it is a text" if beyond else f"expected 'key: value'{below}"
 
 
 def _double(text: str) -> str:
@@ -83,7 +156,7 @@ def _double(text: str) -> str:
     return "".join(out)
 
 
-def _quoted(first: str, rest: list[str], quote: str) -> tuple[str, int, str]:
+def _quoted(first: str, rest: _Rest, quote: str) -> tuple[str, int, str]:
     """Read a quoted scalar that may continue on following lines.
 
     Returns the value, the number of extra lines used, and the rest of the line after the closing quote.
@@ -141,13 +214,14 @@ def _closing(text: str, quote: str, i: int = 0) -> int | None:
     return None
 
 
-def _block(header: re.Match[str], rest: list[str], parent: int) -> tuple[str, int]:
+def _block(header: re.Match[str], rest: _Rest, parent: int) -> tuple[str, int]:
+    """The text of a block and how many lines it has. Only spaces make a line empty: a tab is a part of the text, or ends it."""
     style, chomp, explicit = header[1], header[2] or header[5], header[3] or header[4]
     used, collected = 0, []
     filled: list[int] = []  # how far the lines with text are indented
     while used < len(rest):
         line = rest[used]
-        if line.strip():
+        if line.strip(" "):
             indent = _indent(line)
             if indent <= parent or (line[indent] == "#" and (filled or explicit) and indent < (parent + int(explicit) if explicit else filled[0])):
                 break  # the next key, or a comment that no longer belongs to the text
@@ -156,13 +230,13 @@ def _block(header: re.Match[str], rest: list[str], parent: int) -> tuple[str, in
         used += 1
     width = parent + int(explicit) if explicit else (filled[0] if filled else len(max(collected, key=len, default="")))
     trailing = 0
-    while collected and len(collected[-1]) <= width and not collected[-1].strip():
+    while collected and len(collected[-1]) <= width and not collected[-1].strip(" "):
         collected.pop()
         used -= 1
         trailing += 1
     if not collected:
         return "\n" * trailing if chomp == "+" else "", used
-    leading = next((i for i, x in enumerate(collected) if x.strip()), 0)
+    leading = next((i for i, x in enumerate(collected) if x.strip(" ")), 0)
     if any(indent < width for indent in filled) or (not explicit and any(len(x) > width for x in collected[:leading])):
         raise ValueError("every line of a block value must be indented at least as far as its first line")
     lines = [x[width:] for x in collected]
@@ -197,7 +271,7 @@ def _fold_block(lines: list[str]) -> str:
 def _plain(rows: list[str], number: int, result: Parsed) -> str:
     kept = []
     for i, row in enumerate(rows):
-        comment = re.search(r"\s#", row)
+        comment = re.search(r"[ \t]#", row)
         if "\t" in (row[: comment.end()] if comment else row):
             result.problems.append((number + i, TAB))
         if comment:
@@ -206,17 +280,19 @@ def _plain(rows: list[str], number: int, result: Parsed) -> str:
             if i + 1 < len(rows):
                 result.problems.append((number + i, "a comment ends an unquoted value, so the next line does not belong to it"))
         kept.append(row)
-    value = _fold("\n".join(kept)).strip()
-    if re.search(r":\s", value) or value.endswith(":"):
+    value = _fold("\n".join(kept)).strip(BLANK + "\n")
+    if value and (value[0] in INDICATORS or re.match(r"[-?:]([ \t\n]|$)", value)):
+        beyond = _beyond(value)
+        result.problems.append((number, f"{beyond}; quote the value if it is a text" if beyond else f"a value starting with {value[0]!r} must be quoted"))
+    elif re.search(r":[ \t\n]", value) or value.endswith(":"):
         result.problems.append((number, "an unquoted value contains ': ', which strict YAML parsers reject; quote the value"))
-    if value and (value[0] in INDICATORS or re.match(r"[-?:](\s|$)", value)):
-        result.problems.append((number, f"a value starting with {value[0]!r} must be quoted"))
     else:
         _not_text(value, number, result)
+    _edges(kept, number, result)
     return value
 
 
-def _scalar(raw: str, rest: list[str], parent: int, number: int, result: Parsed) -> tuple[str, int]:
+def _scalar(raw: str, rest: _Rest, parent: int, number: int, result: Parsed) -> tuple[str, int]:
     """The value that starts with ``raw`` after a key indented by ``parent``, and how many of the
     following lines belong to it."""
     block = BLOCK.match(raw)
@@ -229,42 +305,52 @@ def _scalar(raw: str, rest: list[str], parent: int, number: int, result: Parsed)
         return value, used
     used = 0
     for i, line in enumerate(rest, 1):
-        if line.strip():
-            if _indent(line) <= parent or line.strip().startswith("#"):
+        if line.strip(BLANK):
+            if _indent(line) <= parent or line.strip(BLANK).startswith("#"):
                 break
             used = i
-    return _plain([raw, *rest[:used]], number, result), used
+    return _plain([raw, *rest.first(used)], number, result), used
 
 
 def _after(text: str, number: int, message: str, result: Parsed) -> bool:
     """Whether only spaces and a comment stand behind a value, as they have to; otherwise it is reported."""
     before = text.partition("#")[0]
-    if before.strip():
+    if before.strip(BLANK):
         result.problems.append((number, message))
     elif "\t" in before:
         result.problems.append((number, TAB))
-    return not before.strip()
+    return not before.strip(BLANK)
 
 
-def _content(rest: list[str]) -> int | None:
+def _content(rest: _Rest) -> int | None:
     """The index of the first line that is neither empty nor a comment."""
     return next((i for i, line in enumerate(rest) if _tab(line) or not _skipped(line)), None)
 
 
 def _skipped(line: str) -> bool:
-    return not line.strip() or line.strip().startswith("#")
+    return not line.strip(BLANK) or line.strip(BLANK).startswith("#")
 
 
-def _tab(line: str) -> bool:
-    return "\t" in line[: len(line) - len(line.lstrip())]
+def _tab(line: str) -> str:
+    """What to say about a tab before the text of a line. (YAML 1.2 takes one in a line without text.)"""
+    if "\t" not in line[: len(line) - len(line.lstrip(BLANK))]:
+        return ""
+    return TAB if _skipped(line) else "tabs are not allowed for indentation in YAML"
 
 
 def _name(match: re.Match[str], number: int, result: Parsed) -> str:
+    """The key of a line."""
     if "\t" in (match[3] or "") + match[4]:
         result.problems.append((number, TAB))
+    if match[0].index(":", match.start(4)) > LONGEST_KEY:
+        result.problems.append((number, LONG_KEY))
     if match[1] is not None:
         return _double(match[1])
-    return match[3] if match[2] is None else match[2].replace("''", "'")
+    if match[2] is not None:
+        return match[2].replace("''", "'")
+    _edges([match[3]], number, result)
+    _not_text(match[3], number, result, key=True)
+    return match[3]
 
 
 def _nest(result: Parsed, number: int, message: str) -> None:
@@ -272,7 +358,7 @@ def _nest(result: Parsed, number: int, message: str) -> None:
     result.nested.append((number, message))
 
 
-def _value(name: str, raw: str, rest: list[str], parent: int, number: int, result: Parsed, depth: int = 0) -> tuple[object, int]:
+def _value(name: str, raw: str, rest: _Rest, parent: int, number: int, result: Parsed, depth: int = 0) -> tuple[object, int]:
     """The value of the key ``name``, which is indented by ``parent`` and stands on line ``number``: the text
     after the key or the lines below it. Returns how many of the following lines belong to it, too."""
     used = 0
@@ -281,10 +367,10 @@ def _value(name: str, raw: str, rest: list[str], parent: int, number: int, resul
         if first is None:
             return None, 0
         line = rest[first]
-        if _tab(line):
-            result.problems.append((number + first + 1, "tabs are not allowed for indentation in YAML"))
+        if tab := _tab(line):
+            result.problems.append((number + first + 1, tab))
             return "", first + 1
-        below, text = _indent(line), line.lstrip()
+        below, text = _indent(line), line.lstrip(BLANK)
         if below < parent or (below == parent and not ITEM.match(text)):
             return None, 0
         if ITEM.match(text):
@@ -292,29 +378,29 @@ def _value(name: str, raw: str, rest: list[str], parent: int, number: int, resul
         if KEY.match(text):
             return _mapping(name, rest, first, below, parent, number, result, depth)
         raw, used = text, first + 1
-        rest, number = rest[used:], number + used
+        rest, number = rest.after(used), number + used
     value, more = _flow(name, raw, rest, parent, number, result, depth) if raw[0] in "[{" else _scalar(raw, rest, parent, number, result)
     return value, used + more
 
 
-def _list(name: str, rest: list[str], first: int, width: int, number: int, result: Parsed) -> tuple[list[str], int]:
+def _list(name: str, rest: _Rest, first: int, width: int, number: int, result: Parsed) -> tuple[list[str], int]:
     """Read past a list and report it once."""
     items: list[str] = []
     used = first
-    for at, line in enumerate(rest[first:], first + 1):
-        item = ITEM.match(line.strip()) if _indent(line) == width else None
+    for at, line in enumerate(rest.after(first), first + 1):
+        item = ITEM.match(line.strip(BLANK)) if _indent(line) == width else None
         if item:
-            items.append((item[1] or "").strip())
+            items.append((item[1] or "").strip(BLANK))
         elif not _skipped(line) and _indent(line) <= width:
             break
-        if line.strip():
+        if line.strip(BLANK):
             used = at
     _report_list(name, items, number, result)
     return items, used
 
 
 def _report_list(name: str, items: list[str], number: int, result: Parsed) -> None:
-    plain = [re.sub(r"\s#.*", "", item).strip("\"' \t") for item in items[:3]]
+    plain = [re.sub(r"[ \t]#.*", "", item).strip("\"' \t") for item in items[:3]]
     example = (" " if name == "allowed-tools" else ", ").join(plain)
     advice = "write 'key: value' lines below it" if name == "metadata" else (
         f'write one text, for example "{example}"' if example and len(example) <= 60 else "write one text")
@@ -324,17 +410,29 @@ def _report_list(name: str, items: list[str], number: int, result: Parsed) -> No
 class _Brackets:
     """A value in braces or brackets, which may go on over several lines, read the way YAML parsers read it."""
 
-    def __init__(self, rows: list[str], parent: int, number: int, result: Parsed) -> None:
-        self.text, self.at, self.parent, self.number, self.result = "\n".join(rows), 0, parent, number, result
+    def __init__(self, raw: str, rest: _Rest, parent: int, number: int, result: Parsed) -> None:
+        self.text, self.at, self.rest, self.parent, self.number, self.result = raw, 0, rest, parent, number, result
         self.plain = False  # whether the value read last stands without quotes
         self.loose = 0  # the first line that is not indented
+        self.seen = self.rows = self.begins = 0  # how far the lines are counted, how many they are, and where the last one begins
+
+    def more(self) -> bool:
+        """Takes in lines that follow, twice as many each time. (With all of them at once, every value would cost as
+        much as the whole rest of the front matter.)"""
+        lines = self.rest.first(self.text.count("\n") + 1)
+        self.text, self.rest = "\n".join([self.text, *lines]), self.rest.after(len(lines))
+        return bool(lines)
 
     def line(self) -> int:
-        return self.number + self.text.count("\n", 0, self.at)
+        """The line that the reading stands in. (Counted on from the place of the last call, not from the beginning each time.)"""
+        if (last := self.text.rfind("\n", self.seen, self.at)) >= 0:
+            self.rows, self.begins = self.rows + self.text.count("\n", self.seen, self.at), last + 1
+        self.seen = self.at
+        return self.number + self.rows
 
     def skip(self) -> str:
         """The next character that counts, behind spaces, line breaks and comments."""
-        while self.at < len(self.text):
+        while self.at < len(self.text) or self.more():
             char = self.text[self.at]
             if char == "#":
                 end = self.text.find("\n", self.at)
@@ -344,9 +442,9 @@ class _Brackets:
             elif char == "\t":
                 raise ValueError(TAB)
             else:
-                start = self.text.rfind("\n", 0, self.at) + 1
-                if start and char not in "}]" and not self.text[start:self.at].strip(" ") and self.at - start <= self.parent:
-                    self.loose = self.loose or self.line()
+                number, start = self.line(), self.begins
+                if start and self.at - start <= self.parent and char not in "}]" and not self.text[start:self.at].strip(" "):
+                    self.loose = self.loose or number
                 return char
         raise ValueError("the bracket is not closed")
 
@@ -354,34 +452,35 @@ class _Brackets:
         char = self.skip()
         self.plain = False
         if depth > 20:  # nobody writes this
-            raise ValueError("the brackets are nested too deeply")
+            raise ValueError("the brackets are nested more than 20 deep, which this reader does not follow")
         if char == "{":
             return self.pairs(depth)
         if char == "[":
             return self.items(depth)
         if char in "\"'":
-            end = _closing(self.text, char, self.at + 1)
-            if end is None:
-                raise ValueError("the quoted value is not closed")
+            while (end := _closing(self.text, char, self.at + 1)) is None:
+                if not self.more():
+                    raise ValueError("the quoted value is not closed")
             inner = _fold(self.text[self.at + 1:end], escapes=char == '"')
             self.at = end + 1
             return _double(inner) if char == '"' else inner.replace("''", "'")
         return self.unquoted()
 
     def unquoted(self) -> str:
-        start, self.plain = self.at, True
-        while self.at < len(self.text):
+        start, number, self.plain = self.at, self.line(), True
+        while self.at < len(self.text) or self.more():
             char, after = self.text[self.at], self.text[self.at + 1:self.at + 2]
             if char in ",[]{}" or (char == ":" and after in " \t\n,[]{}") or (char == "#" and self.text[self.at - 1] in " \n"):
                 break
             if char == "\t":
                 raise ValueError(TAB)
             self.at += 1
-        value = _fold(self.text[start:self.at].strip())
-        if not value or value[0] in INDICATORS or value[0] in "?:" or re.match(r"-(\s|$)", value):
-            raise ValueError(f"inside of it a value starts with {self.text[start]!r}")
+        value = _fold(self.text[start:self.at].strip(BLANK + "\n"))
+        if not value or value[0] in INDICATORS or value[0] in "?:" or re.match(r"-([ \t\n]|$)", value):
+            raise ValueError(_beyond(value) or f"inside of it a value starts with {self.text[start]!r}")
         if "?" in value:
-            raise ValueError("inside of it '?' must be quoted")
+            raise ValueError("inside of it stands a '?', which this reader and some others take in quotes only")
+        _edges(self.text[start:self.at].split("\n"), number, self.result)
         return value
 
     def comma(self, closing: str) -> None:
@@ -395,12 +494,16 @@ class _Brackets:
         found: dict[str, object] = {}
         self.at += 1
         while self.skip() != "}":
-            number, key, value = self.line(), self.node(depth + 1), None
+            start, number, key, value = self.at, self.line(), self.node(depth + 1), None
             if not isinstance(key, str):
                 raise ValueError("the key of a mapping must be text")
+            if self.plain and not depth:
+                _not_text(key, number, self.result, key=True)
             if self.skip() == ":":
                 if self.line() != number:
                     raise ValueError(f"the key {key!r} and its colon must stand on one line")
+                if self.at - start > LONGEST_KEY:
+                    raise ValueError(LONG_KEY)
                 self.at += 1
                 value = None if self.skip() in ",}" else self.node(depth + 1)
             if key in found:
@@ -444,26 +547,29 @@ def _null(key: str, number: int, result: Parsed) -> None:
     result.notes.append((number, f"'{key}' has no value, which YAML reads as null; write a text"))
 
 
-def _not_text(value: str, number: int, result: Parsed) -> None:
-    if NOT_STRING.match(value):
-        result.notes.append((number, f"most YAML parsers read {value!r} as a number, a date, a boolean or null; quote it to keep a text"))
+def _not_text(text: str, number: int, result: Parsed, key: bool = False) -> None:
+    """A key or a value without quotes that YAML does not take for a text."""
+    if text == "<<" or (text == "=" and not key):
+        result.problems.append((number, f"{text!r} without quotes has a meaning of its own in YAML 1.1 and is no text there; quote it"))
+    elif NOT_STRING.match(text):
+        result.notes.append((number, f"most YAML parsers read {text!r} as a number, a date, a boolean or null; quote it to keep a text"))
 
 
-def _flow(name: str, raw: str, rest: list[str], parent: int, number: int, result: Parsed, depth: int) -> tuple[object, int]:
+def _flow(name: str, raw: str, rest: _Rest, parent: int, number: int, result: Parsed, depth: int) -> tuple[object, int]:
     """Read a value in braces or brackets and report what is not one level of texts."""
     into = Parsed({}, "", 0)
-    reader = _Brackets([raw, *rest], parent, number, into)
+    reader = _Brackets(raw, rest, parent, number, into)
     try:
         value = reader.node(0)
     except ValueError as error:
         kind, at, reason = "braces" if raw[0] == "{" else "brackets", min(reader.line(), number + len(rest)), str(error)
-        below = next((i for i, line in enumerate(rest) if line.strip() and _indent(line) <= parent and line.strip()[0] not in "}]"), len(rest))
+        below = next((i for i, line in enumerate(rest) if line.strip(BLANK) and _indent(line) <= parent and line.strip(BLANK)[0] not in "}]"), len(rest))
         if at > number + below:  # it went on into the next key
             at, reason = number, "the bracket is not closed"
         where = f" in line {at}" if at != number else ""
         result.problems.append((number, f"the value in {kind} cannot be read, {reason}{where}; quote the value if it is a text"))
         return "", below
-    used = reader.text.count("\n", 0, reader.at)
+    used = reader.line() - number
     if not _after(reader.text[reader.at:].partition("\n")[0], number + used, f"a value starting with {raw[0]!r} must be quoted", result):
         return raw, used
     nested = set(into.nested) if depth or isinstance(value, list) else set()  # the whole value is reported then
@@ -475,12 +581,12 @@ def _flow(name: str, raw: str, rest: list[str], parent: int, number: int, result
         result.notes.append((reader.loose, f"the lines of '{name}' must be indented; some YAML parsers refuse them otherwise"))
     result.nested += into.nested
     result.notes += into.notes
-    if not into.problems:
+    if name == "metadata" and not into.problems:  # elsewhere a mapping is a mistake of its own
         result.remarks.append((number, f"'{name}' is written in braces, which the reference tool skills-ref refuses; one 'key: value' on each line is read everywhere"))
     return value, used
 
 
-def _mapping(name: str, rest: list[str], first: int, width: int, parent: int, number: int, result: Parsed,
+def _mapping(name: str, rest: _Rest, first: int, width: int, parent: int, number: int, result: Parsed,
              depth: int) -> tuple[dict[str, object], int]:
     """Read the ``key: value`` lines below a key. Below a key of such a mapping they are reported once."""
     into = result
@@ -493,34 +599,34 @@ def _mapping(name: str, rest: list[str], first: int, width: int, parent: int, nu
     used = first
     while used < len(rest):
         line, here = rest[used], number + used + 1
-        if _tab(line):
-            into.problems.append((here, "tabs are not allowed for indentation in YAML"))
-        if _tab(line) or _skipped(line):
+        if tab := _tab(line):
+            into.problems.append((here, tab))
+        if tab or _skipped(line):
             used += 1
             continue
         if _indent(line) <= parent:
             break
         used += 1
-        match = KEY.match(line.lstrip())
+        match = KEY.match(line.lstrip(BLANK))
         if _indent(line) != width:
             into.problems.append((here, "the keys of a mapping must be indented alike"))
             continue
         if not match:
-            into.problems.append((here, f"expected 'key: value' below '{name}'"))
+            into.problems.append((here, _no_key(line, f" below '{name}'")))
             continue
         try:
             key = _name(match, here, into)
-            value, more = _value(key, match[5], rest[used:], width, here, into, depth + 1)
+            value, more = _value(key, match[5], rest.after(used), width, here, into, depth + 1)
         except ValueError as error:
             into.problems.append((here, str(error)))
-            key, value, more = line.strip(), "", 0
+            key, value, more = line.strip(BLANK), "", 0
         if value is None:
             _null(key, here, into)
         if key in mapping:
             into.problems.append((here, f"duplicate key '{key}'"))
         mapping[key] = "" if value is None else value
         used += more
-    while used and not rest[used - 1].strip():
+    while used and not rest[used - 1].strip(BLANK):
         used -= 1
     if depth:
         nested = set(into.nested)
@@ -528,42 +634,78 @@ def _mapping(name: str, rest: list[str], first: int, width: int, parent: int, nu
     return mapping, used
 
 
+def _characters(block: list[str], result: Parsed) -> None:
+    """Report what YAML does not allow in a text, what ends a line for some parsers only, and a line that ends the document."""
+    for number, line in enumerate(block, 2):
+        if found := NOT_YAML.findall(line):
+            result.problems.append((number, f"{signs(found)} must not stand in YAML, and parsers refuse a front matter that holds it"))
+        if found := BREAKS.findall(line):
+            result.problems.append((number, f"{signs(found)} ends a line for parsers of YAML 1.1 and is text for those of YAML 1.2; write a space or begin a line"))
+        if MARKER.match(line):
+            result.problems.append((number, f"{line[:3]!r} at the beginning of a line ends the document for YAML parsers"))
+
+
+def _spaces(block: list[str], result: Parsed) -> None:
+    """Name every line that holds what looks like a space and is none for YAML: behind a problem, which it may be the
+    reason of, or else as a remark. (``_edges`` has named the lines where it is a mistake most likely.)"""
+    odd = {number: signs(found) for number, line in enumerate(block, 2) if (found := SPACES.findall(line))}
+    nested, named = set(result.nested), {number for number, message in result.notes if message == f"{odd.get(number)} {EDGE}"}
+    for at, (number, message) in enumerate(result.problems):
+        if number in odd and (number, message) not in nested:
+            result.problems[at] = (number, f"{message}; the line holds {odd[number]}, which is no white space for YAML")
+            named.add(number)
+    result.remarks += [(number, f"{found} looks like a space and is none for YAML") for number, found in odd.items() if number not in named]
+
+
 def parse(text: str) -> Parsed:
-    """Split SKILL.md text into front matter values and body."""
+    """Split SKILL.md text into front matter values and body. A front matter of more than ``LONGEST`` characters is not
+    read: the result says so, holds the body and has ``unread`` set."""
     text = text.lstrip("\ufeff")
     lines = re.split(r"\r\n|\n|\r", text)
-    if not lines or lines[0].rstrip() != "---":
-        return Parsed({}, text, 1, [(1, "SKILL.md must start with front matter between two --- lines")])
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+    if lines[0].rstrip(BLANK) != "---":
+        return Parsed({}, text, 1, [(1, f"SKILL.md must start with front matter between two --- lines{_almost(lines[:1])}")])
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip(BLANK) == "---"), None)
     if end is None:
-        return Parsed({}, "", 1, [(1, "the front matter is not closed with a --- line")])
+        return Parsed({}, "", 1, [(1, f"the front matter is not closed with a --- line{_almost(lines)}")])
     result = Parsed({}, "\n".join(lines[end + 1:]), end + 2)
     block = lines[1:end]
+    if (size := sum(map(len, block)) + len(block)) > LONGEST:
+        result.unread = True
+        result.problems.append((1, f"the front matter has {size:,} characters and was not read; this reader takes {LONGEST:,} at most"))
+        return result
+    _characters(block, result)
     base = next((_indent(line) for line in block if not _skipped(line)), 0)
     i = 0
     while i < len(block):
         number, line = i + 2, block[i]
         i += 1
-        match = KEY.match(line.lstrip())
-        if _tab(line):
-            result.problems.append((number, "tabs are not allowed for indentation in YAML"))
-        elif _skipped(line):
+        match = KEY.match(line.lstrip(BLANK))
+        if tab := _tab(line):
+            result.problems.append((number, tab))
+        elif _skipped(line) or MARKER.match(line):
             continue
         elif _indent(line) != base:
             result.problems.append((number, "unexpected indentation"))
         elif not match:
-            result.problems.append((number, "expected 'key: value'"))
+            result.problems.append((number, _no_key(line)))
         else:
             value: object = ""
-            key, used = line.strip(), 0
+            key, used = line.strip(BLANK), 0
             try:
                 key = _name(match, number, result)
                 if key in result.data:
                     result.problems.append((number, f"duplicate key '{key}'"))
                 result.lines[key] = number
-                value, used = _value(key, match[5], block[i:], base, number, result)
+                value, used = _value(key, match[5], _Rest(block, i), base, number, result)
             except ValueError as error:
                 result.problems.append((number, str(error)))
             result.data[key] = "" if value is None else value
             i += used
+    _spaces(block, result)
     return result
+
+
+def _almost(lines: list[str]) -> str:
+    """The first line that looks like --- and is another one for a parser."""
+    return next((f"; line {number} holds {signs(line.replace('-', ''))} beside the ---" for number, line in enumerate(lines, 1)
+                 if line.strip() == "---" and line.strip(BLANK) != "---"), "")

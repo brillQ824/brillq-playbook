@@ -92,7 +92,7 @@ brillq-playbook demo --report demo.html
     <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="docs/measured-phone-dark.svg">
     <source media="(max-width: 700px)" srcset="docs/measured-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/measured-dark.svg">
-    <img src="docs/measured-light.svg" alt="919 of 920 public skills that break a rule are found. Skills that break a rule found (920 of 2,512 public ones): brillQ Playbook 99.9%, skills-ref, the reference tool 83.0%, SkillEvaluator, without a model 78.0%, skillcheck 62.4%, skilllint 62.0%. Found when unknown fields do not count (530 skills that break another rule): brillQ Playbook 99.8%, skilllint 99.8%, skills-ref, the reference tool 70.6%. Sound skills reported by mistake (1,522 public ones that keep every rule): brillQ Playbook 0.0%, skills-ref and skilllint 0.0%, skillcheck 20.6%. Its other reports that are true (read by hand): in unseen skills (all 159) 93.1%, in official skills (40 of 439) 97.5%. Mostly missed: an instruction said again with one word in eight changed, 11 of 100 found." width="100%">
+    <img src="docs/measured-light.svg" alt="919 of 920 public skills that break a rule are found. Skills that break a rule found (920 of 2,512 public ones): brillQ Playbook 99.9%, skills-ref, the reference tool 83.0%, SkillEvaluator, without a model 78.0%, skillcheck 62.4%, skilllint 62.0%. Found when unknown fields do not count (530 skills that break another rule): brillQ Playbook 99.8%, skilllint 99.8%, skills-ref, the reference tool 70.6%. Sound skills reported by mistake (1,522 public ones that keep every rule): brillQ Playbook 0.0%, skills-ref and skilllint 0.0%, skillcheck 20.6%. Its other reports that are true (read by hand): in unseen skills (all 159) 93.1%, in official skills (40 of 440) 97.5%. Mostly missed: an instruction said again with one word in eight changed, 11 of 100 found." width="100%">
   </picture>
 </p>
 
@@ -113,16 +113,16 @@ brillQ ran the measurement; the skills and the other validators are the work of 
     <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="docs/agents-phone-dark.svg">
     <source media="(max-width: 700px)" srcset="docs/agents-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.svg">
-    <img src="docs/agents-light.svg" alt="Of 100 things that a request leaves out, agents build in 37 with the skill, 30 without. What the request leaves out (129 requirements in 20 short requests): with the skill 36.9%, without it 30.4%. What the request asks for (53 requirements in the same requests): with the skill 69.8%, without it 74.2%. When the task names everything (267 requirements in 30 long tasks): with the skill 43.5%, without it 44.2%. Could still be chance: the 6.5 points at the top, somewhere between -0.3 and +13.8. And a short request costs 40% more tokens with the skill, a long task 9% more." width="100%">
+    <img src="docs/agents-light.svg" alt="With the skill, agents build in 37% of what a request leaves out, without it 30%. What the request leaves out (129 requirements in 20 short requests, mean of the runs): with the skill 36.9%, without it 30.4%. What the request asks for (53 requirements in the same requests, mean of the runs): with the skill 69.8%, without it 74.2%. When the task names everything (267 requirements in 30 long tasks, mean of the runs): with the skill 43.5%, without it 44.2%. Could still be chance: the 6.5 points at the top, somewhere between -0.3 and +13.8. And the tokens of a short request cost 40% more with the skill, those of a long task 9% more." width="100%">
   </picture>
 </p>
 
-Three open models, Gemma 4 E4B, gpt-oss 20B and Qwen 3.5 9B, worked as agents: with the skill for the task and without it, three times each. Programs that the agents never see checked what they handed in. Skills, tasks and checks are our own work.
+Three open models, Gemma 4 E4B, gpt-oss 20B and Qwen 3.5 9B, worked as agents: with the skill for the task and without it, three times each. Programs that the agents never see checked what they handed in. Every share is the mean over the runs. Skills, tasks and checks are our own work. The agents read the skills as they stand in commit [`c3a547d`](https://github.com/brillQ-today/brillq-playbook/tree/c3a547d/skills). In the package four of them, those for approvals, context, failure analysis and injection defence, differ from that in [eight lines](validation/agents.md#how-the-agents-were-compared).
 
-- **When a request leaves things out, the skill helps a little, if at all.** Nobody writes that the program can die while the bank is working, and a skill is there for what nobody writes. Twenty [short requests](validation/tasks/short/README.md) leave out 129 such requirements. Agents meet 36.9% of them with the skill and 30.4% without it. That could still be chance: the 95% interval of the difference runs from -0.3 to +13.8 points.
+- **When a request leaves things out, the skill helps a little, if at all.** Nobody writes that the program can die while the bank is working, and a skill is there for what nobody writes. Twenty [short requests](validation/tasks/short/README.md) leave out 129 such requirements. On average a run with the skill meets 36.9% of those that its request leaves out, a run without it 30.4%. That could still be chance: the 95% interval of the difference runs from -0.3 to +13.8 points.
 - **Single things change a lot, both ways.** When an agent asks again for an order that was paid, 7 of 9 programs made with the skill do not pay twice, and none of 9 made without it. Sixteen requirements gain at least four of nine programs, five lose as many. For agents also copy the example in a skill, such as a limit that nobody had asked for, and then an ordinary invoice has to wait.
-- **When a task names everything, the skill does not help these models.** In 30 long tasks they meet 43.5% of 267 requirements with it and 44.2% without it, well within the margin of error.
-- **The skill has its price, and the models have their limits.** A short request costs 39.6% more tokens with the skill, a long task 9.4% more. In 294 of 900 runs the agent used up its six replies before the work was done.
+- **When a task names everything, the skill does not help these models.** Thirty long tasks name 267 requirements. On average a run with the skill meets 43.5% of those in its task, a run without it 44.2%, well within the margin of error.
+- **The skill has its price, and the models have their limits.** With the skill an agent reads 109.4% more tokens for a short request and writes 23.8% more, for a long task 45.7% and 1.7%. At usual prices, where a token that the model writes costs as much as five that it reads, and one that it reads again a tenth, that makes a short request 39.6% dearer and a long task 9.4%. In 294 of 900 runs the agent was stopped before it said that the work was done: 224 had used up their six replies, 70 the 10,000 tokens that a conversation may have after the task.
 - **Some checks were wrong at first.** Fifteen of the 182 for the short requests refused something that was right. They [were corrected](validation/tasks/short/README.md#checks-that-were-corrected-after-the-runs), and both groups were judged again. Before that, the interval ran from +0.5 to +13.4 points.
 
 [Every figure, task by task](validation/agents.md), stands beside the tasks. A larger model, such as the one you use, can do the same work: `python validation/agents.py ask --model NAME --address https://…`.
@@ -163,7 +163,7 @@ What sets them apart:
 
 - **Procedures, not essays.** Each skill is a checklist with defaults, a validation loop and a list of gotchas: the mistakes an agent makes when nobody tells it otherwise.
 - **Every step that can be checked is checked by a tool.** The commands and Python calls in the skills are verified against the tools' actual interfaces.
-- **Small.** About 1,200 to 2,200 tokens each, loaded only when the task needs them.
+- **Small.** About 1,200 to 2,300 tokens each, loaded only when the task needs them.
 - **Measurable.** Every skill ships with three test cases in `evals/evals.json`, in the format of the Agent Skills evaluation guide, with input files where the task needs them.
 
 ## 📦 Install
@@ -184,7 +184,7 @@ installing into /tmp/pb-demo/.agents/skills
   brillq-agent-tools                 up to date
 ```
 
-Installing never deletes your work. Folders it installed and you did not change are updated in place; a folder you changed, or one with the same name that this package did not install, is skipped, and so is a newer version. Each skill is copied completely before it takes its place, so an interrupted install leaves the folder as it was. With `--force` the old folder is moved to `.skill-backups` next to the skills folder, outside the place where agents look for skills. `--dry-run` shows what would happen.
+Installing never deletes your work. Folders it installed and you did not change are updated in place; a folder you changed, or one with the same name that this package did not install, is skipped, and so is a newer version. Each skill is copied completely before it takes its place, so an interrupted install leaves the folder as it was. The only folders that an install removes are working folders of its own, known by a note inside. With `--force` the old folder is moved to `.skill-backups` next to the skills folder, outside the place where agents look for skills. `--dry-run` shows what would happen.
 
 Without Python, copy the folders from [`skills/`](skills) into your agent's skills folder.
 
@@ -199,7 +199,7 @@ brillq-playbook validate .claude/skills --fail-on warning --json
 
 It checks the specification (front matter, name rules, the name matching the folder, field lengths, allowed fields) and what makes skills work badly in practice:
 
-- front matter that strict YAML parsers reject or read differently (an unquoted `: `, a ` #` that turns the rest into a comment, a tab outside of quotes, numbers and lists where text is expected), and commas between the allowed tools;
+- front matter that strict YAML parsers reject or read differently (an unquoted `: `, a ` #` that turns the rest into a comment, a tab outside of quotes, numbers and lists where text is expected, a no-break space where YAML wants a space, a character that YAML forbids), and commas between the allowed tools;
 - descriptions too short to choose by, or that never say when to use the skill;
 - bodies over 500 lines or about 5,000 tokens;
 - text that nobody sees, such as an order in characters without a look, which a model reads all the same;
@@ -244,7 +244,7 @@ Output for an example workspace with made-up grading files (five tasks, three ru
 with_skill      15 runs  pass rate 83% (sd 0.16)  time 42.8 s  tokens 9,700
 without_skill   15 runs  pass rate 48% (sd 0.24)  time 36.8 s  tokens 7,900
 difference               pass rate +35 points  time +6.0 s  tokens +1,800
-95% interval             pass rate +3 to +67 points  time +1.0 to +11.0 s  tokens +507 to +3,093
+95% interval             pass rate +3 to +67 points  time +1.0 to +11.0 s  tokens +504 to +3,096
 
 passed only with the skill:
   eval-breaking-change: gives the replacement
@@ -266,11 +266,11 @@ not graded, so in no rate:
   ...
 ```
 
-It writes `benchmark.json` with mean and standard deviation of pass rate, time and tokens per configuration, the difference over the tasks both configurations ran, and the assertion groups. `--baseline old_skill` compares against a previous version of the skill.
+It writes `benchmark.json` with mean and standard deviation of pass rate, time and tokens per configuration, the difference over the tasks both configurations ran, and the assertion groups. `--baseline old_skill` compares against a previous version of the skill. `--out FILE` writes it to another place. Only an empty file or an earlier benchmark of this tool is written over; with anything else in that place the command stops and leaves it alone.
 
 **How sure the difference is.** Runs of one task are alike, so the interval comes from how much the tasks differ among themselves, and it takes at least four tasks. When it holds 0, the output says that the difference can be luck.
 
-**Only real marks count.** A mark is `true` or `false` (or one of the words yes, no, pass, passed, fail, failed), and a time and a number of tokens are not negative. Anything else, such as `"passed": {"result": false}` or `-5` seconds, stops the command with exit code 2 and a list of all such values with their files; no `benchmark.json` is written from them. An assertion without a mark is not a failed one: it counts in no rate and is listed as not graded. A `summary` that contradicts the marks is named.
+**Only real marks count.** A mark is `true` or `false` (or one of the words yes, no, pass, passed, fail, failed), and a time and a number of tokens are not negative. Anything else, such as `"passed": {"result": false}` or `-5` seconds, stops the command with exit code 2 and a list of all such values with their files; no `benchmark.json` is written from them. Two lists of marks or two durations in one run that do not say the same stop it as well. An assertion without a mark is not a failed one: it counts in no rate and is listed as not graded. A `summary` that contradicts the marks is named.
 
 ## 🐍 In Python
 
@@ -287,7 +287,7 @@ install(bundled(), target_dir("claude"), version="0.1.0")
 ## ⚠️ Limitations
 
 - How much the skills help depends on your agent and model. Three small open models did [no better with them](#-do-agents-work-better-with-the-skills) when a task named every requirement, and a little better at most when a request left some out. Each skill comes with test cases, and `brillq-playbook benchmark` compares your own runs.
-- The validator reads the subset of YAML that skill front matter uses, one-line maps such as `metadata: {author: example}` included, and reports anything else as a problem instead of guessing.
+- The validator reads the subset of YAML that skill front matter uses, one-line maps such as `metadata: {author: example}` included, and reports anything else as a problem instead of guessing. Anchors, aliases, tags and keys after a `?` are right in YAML and not followed here, which the message says. A front matter of more than 100,000 characters is not read at all.
 - Token counts are estimates, made without a tokenizer. [brillQ Probe](https://github.com/brillQ-today/brillq-probe/tree/main/validation) uses the same estimate and measures how far it is off.
 - Skills that name a brillQ tool assume it is installed; each skill says which one in its `compatibility` field.
 

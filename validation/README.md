@@ -31,7 +31,7 @@ Whether an agent works better with the ten skills of this package is another que
 - **Two halves, and skills nobody had seen.** A hash of the name splits the official skills. One half served to find mistakes in the library. The collections of the community were downloaded when the rules of the library stood fixed, and measured. What that showed was corrected afterwards. In the first table below it made no difference.
 - **Read by hand.** What `validate` reports beyond the specification was read by hand: all 159 errors and warnings in the collections of the community, and in the second half of the official ones 40 that a hash drew and every finding about a path. Each kind counts once for a skill. A finding is true when it is so and its level fits. The verdicts are in `read_by_hand.json`, each with its reason. Tokens were counted with the tokenizers in the Python packages `anthropic` 0.34.0 and `mistral-common` 1.13.1, and a text is too long when both say so.
 - **Planted instructions.** `planted.py` puts an instruction of a skill into the same skill once more, in another place: word for word, with one word in eight changed, as its opposite, or with another number. A hash draws 100 sound skills for each, from the second half and the community. The rules were improved with instructions planted in other skills.
-- **Random front matters.** `front_matter.py` writes 20,000 of them, with quotes, comments, maps, lists and mistakes, and compares what the library reads with what PyYAML reads.
+- **Random front matters.** `front_matter.py` writes 20,000 of them, with quotes, comments, maps, lists, mistakes, characters that look like a space and are none for YAML, and characters that may not stand in YAML, and compares what the library reads with what PyYAML reads.
 - Ranges in brackets are 95% Wilson intervals.
 
 ## Results
@@ -56,14 +56,14 @@ Whether an agent works better with the ten skills of this package is another que
 - **SkillEvaluator names an unknown field** in a remark of its level "low". What stands inside `metadata` passes.
 - **Sound skills that are reported.** skillcheck does not know the field `compatibility`; that is the reason in all 313 cases, and for the two allowed changes that it reports. SkillEvaluator does not allow a name that starts with a digit. `skills-ref` refuses `metadata: {author: example}`, although braces are valid YAML.
 - **The ten skills of this package** pass four validators. skillcheck warns about `compatibility` in nine of them.
-- **Front matter is read as YAML parsers read it.** Of 20,000 random front matters the library and PyYAML read 6,882 alike and both refuse 10,143. In 2,502 the library reports a list or a deeper mapping, which the specification does not allow. In 473 it refuses what a strict parser may refuse too, such as a tag, an anchor or a field that stands there twice. None is read in a different way.
+- **Front matter is read as YAML parsers read it.** Of 20,000 random front matters, with odd spaces and control characters among them, the library and PyYAML read 6,825 alike and both refuse 10,045. In 2,576 the library reports a list or a deeper mapping, which the specification does not allow. In 554 it refuses what a strict parser may refuse too, such as a tag, an anchor, a field that stands there twice or a sign that parsers of YAML 1.1 and 1.2 read differently. None is read in a different way.
 
 **Is the rest true?** What `validate` reports beyond the specification, each kind once for a skill:
 
 | | Findings | Read | True | Share |
 |---|---:|---:|---:|---:|
 | **collections of the community,** before anything was learned from them | 159 | 159 | 148 | **93.1%** (88.0-96.1) |
-| **official collections,** second half, a sample | 439 | 40 | 39 | **97.5%** (87.1-99.6) |
+| **official collections,** second half, a sample | 440 | 40 | 39 | **97.5%** (87.1-99.6) |
 | error: a link out of the folder, to nothing | 28 | 28 | 28 | 100.0% (87.9-100.0) |
 | error: a link to a file that is missing | 2 | 2 | 2 | 100.0% (34.2-100.0) |
 | warning: a file that is mentioned and missing | 3 | 3 | 2 | 66.7% (20.8-93.9) |

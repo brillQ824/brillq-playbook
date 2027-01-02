@@ -29,7 +29,9 @@ AGAINST = [
     ("Limit the summary to 200 words.", "Limit the summary to 500 words."), ("Be brief.", "Be detailed."),
     ("Create a new branch for each fix.", "Do not create branches."), ("Summaries should be at least 300 words.", "Summaries should be at most 100 words."),
     ("Always add type hints.", "Type hints should not be added."), ("Prefer composition over inheritance.", "Prefer inheritance over composition."),
-    ("Delete temporary files.", "Keep temporary files."),
+    ("Delete temporary files.", "Keep temporary files."), ("Leave 2 blank lines between functions.", "Leave 1 blank line between functions."),
+    ("Set the line length to 100.", "Set the line length to 120."), ("Retry each request 3 times.", "Retry each request 5 times."), ("Read page 2.", "Never read page 2."),
+    ("Keep every item of the list that you send to the customer under 20 words.", "Keep every item of the list that you send to the customer under 40 words."),
     ("Ask the user for 3 examples of the text that the page shows.", "Ask the user for 5 examples of the text that the page shows."),
     ("Check that the list of the tool does carry the name of its author.", "Check that the list of the tool does not carry the name of its author.")]
 TOGETHER = [
@@ -41,7 +43,11 @@ TOGETHER = [
     ("Do not ask for the name.", "Ask for the address."), ("Use the cache in CI.", "Do not use the cache in local runs."),
     ("Never print secrets.", "Print the summary."), ("Use double quotes for strings.", "Use single quotes for characters."),
     ("Avoid long functions.", "Use short functions."), ("Don't guess.", "Ask when unsure."), ("Use at most 5 tools.", "Use at least 2 examples."),
-    ("Save the report as PDF.", "Save the data as CSV."), ("Read `a.md` for tables.", "Read `b.md` for charts.")]
+    ("Save the report as PDF.", "Save the data as CSV."), ("Read `a.md` for tables.", "Read `b.md` for charts."),
+    *((text.format(1, 20), text.format(2, 40)) for text in (  # the number of a page is its name
+        "Check page {0} of the form and write down the fields that are empty.", "Check line {0} of the config.", "Run step {0} of the checklist before you commit.",
+        "Translate question {0} word by word.", "Show table {0} row by row.", "Keep page {0} under {1} words.", "For slide {0} use at most {1} words.",
+        "Review comment {0} and answer it in one sentence.", "Keep the summary of chapter {0} under {1} words in the final report."))]
 LONG = "Compare the amount of every line of the invoice with the order before you send the report to the customer."
 
 
@@ -183,14 +189,14 @@ def test_long_lists_are_cut(tmp_path):
 
 
 def test_texts_made_to_be_slow(tmp_path):
-    began = time.monotonic()
+    began = time.process_time()
     words = " ".join(f"word{n % 50}" for n in range(12))
     for number, body in enumerate(("Never use tabs. Use tabs. " * 3_000, "".join(f"- Use {n} spaces.\n" for n in range(6_000)), f"{words}.\n\n" * 2_000,
                                    "".join(f"{words} {n}.\n\n" for n in range(2_000)), "a." * 50_000, "`" * 50_001, "never " * 20_000)):
         validate_skill(make(tmp_path / str(number), body))
     files = {f"r{n}": "Use tabs.\n" for n in range(MAX_TEXTS + 20)}
     validate_skill(make(tmp_path / "files", "Never use tabs.\n\n" + " ".join(f"`references/{name}.md`" for name in files), **files))
-    assert time.monotonic() - began < 60  # minutes when the time grows with the square of the length
+    assert time.process_time() - began < 60  # minutes when the time grows with the square of the length
 
 
 def test_passages_keep_their_place():

@@ -112,7 +112,7 @@ def with_and_without(experiment: dict, measure: str) -> list[Bar]:
 
 
 def more(experiment: dict) -> str:
-    """How much more a task costs with the skill, or less."""
+    """How much more the tokens of a task cost with the skill, or less."""
     change = round(100 * experiment["all models"]["cost of a task"]["difference"]["value"])
     return f"{abs(change)}% {'more' if change > 0 else 'less'}"
 
@@ -121,13 +121,13 @@ DIFFERENCE = SHORT["all models"][LEFT_OUT]["difference"]
 GAINED, LOW, HIGH = (100 * points for points in (DIFFERENCE["value"], *DIFFERENCE["interval"]))
 BUILT_IN = [round(100 * SHORT["all models"][LEFT_OUT][arm]["value"]) for arm in ("with", "without")]
 SKILLS = Sheet(
-    f"Of 100 things that a request leaves out, agents build in {BUILT_IN[0]} with the skill, {BUILT_IN[1]} without.", f"{BUILT_IN[0]} with the skill",
+    f"With the skill, agents build in {BUILT_IN[0]}% of what a request leaves out, without it {BUILT_IN[1]}%.", f"agents build in {BUILT_IN[0]}%",
     f"Agents of {len(SHORT['models'])} open models did {SHORT['tasks']} short requests and {FULL['tasks']} long tasks, each {SHORT['runs of each']} times with the skill for it and without.", [
-        Group("What the request leaves out", f"{SHORT['requirements that the requests do not name']} requirements in {SHORT['tasks']} short requests", with_and_without(SHORT, LEFT_OUT)),
-        Group("What the request asks for", f"{SHORT['requirements'] - SHORT['requirements that the requests do not name']} requirements in the same requests", with_and_without(SHORT, ASKED_FOR)),
-        Group("When the task names everything", f"{FULL['requirements']} requirements in {FULL['tasks']} long tasks", with_and_without(FULL, "requirements met")),
+        Group("What the request leaves out", f"{SHORT['requirements that the requests do not name']} requirements in {SHORT['tasks']} short requests, mean of the runs", with_and_without(SHORT, LEFT_OUT)),
+        Group("What the request asks for", f"{SHORT['requirements'] - SHORT['requirements that the requests do not name']} requirements in the same requests, mean of the runs", with_and_without(SHORT, ASKED_FOR)),
+        Group("When the task names everything", f"{FULL['requirements']} requirements in {FULL['tasks']} long tasks, mean of the runs", with_and_without(FULL, "requirements met")),
     ], "Could still be chance:" if LOW <= 0 <= HIGH else "Larger than chance:",
-    f"the {GAINED:.1f} points at the top, somewhere between {LOW:+.1f} and {HIGH:+.1f}. And a short request costs {more(SHORT)} tokens with the skill, a long task {more(FULL)}.",
+    f"the {GAINED:.1f} points at the top, somewhere between {LOW:+.1f} and {HIGH:+.1f}. And the tokens of a short request cost {more(SHORT)} with the skill, those of a long task {more(FULL)}.",
     "Requests, tasks and checks by brillQ. Models by " + ", ".join(MAKERS[model] for model in SHORT["models"][:-1]) + f" and {MAKERS[SHORT['models'][-1]]}. Measured by brillQ.")
 
 

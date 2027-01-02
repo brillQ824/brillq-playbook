@@ -75,7 +75,7 @@ def test_bundled_skills_are_clean():
     for report in reports:
         assert report.ok, report.issues
         assert not [i for i in report.issues if i.level != "info"], report.issues
-        assert report.tokens < 5000
+        assert 1_150 <= report.tokens < 2_350  # "About 1,200 to 2,300 tokens each" in the README
     assert get("brillq-agent-tools").path.name == "brillq-agent-tools"
 
 

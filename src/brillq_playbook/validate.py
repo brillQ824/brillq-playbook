@@ -17,7 +17,8 @@ from typing import Any
 from urllib.parse import unquote
 
 from . import consistency
-from .frontmatter import parse
+from ._console import one_line
+from .frontmatter import SPACES, parse, signs
 from .tokens import estimate_tokens
 from .unseen import TAGS, TURNS, said, unseen
 
@@ -97,7 +98,7 @@ class Issue:
 
     def __str__(self) -> str:
         where = f"{self.file}:{self.line}" if self.line else self.file
-        return f"{self.level.upper():<7} {self.code} [{where}]: {self.message}"
+        return f"{self.level.upper():<7} {self.code} [{one_line(where)}]: {one_line(self.message)}"  # a name from a file begins no line of its own
 
     def to_dict(self) -> dict[str, Any]:
         return {"level": self.level, "code": self.code, "message": self.message, "file": self.file, "line": self.line}
@@ -167,7 +168,7 @@ def _check_name(name: object, folder: Path, report: Report, line: int | None, re
         if not reported:
             add("name-missing", "the name field is required" if name in (None, "") else "the name must be text")
         return
-    name = unicodedata.normalize("NFKC", name.strip())
+    name = unicodedata.normalize("NFKC", name.strip(" \t\n"))  # as the reference tool does, but what only looks like a space stays
     report.name = name
     if len(name) > 64:
         add("name-too-long", f"the name has {len(name)} characters; the limit is 64")
@@ -203,10 +204,13 @@ def _check_description(text: object, report: Report, line: int | None, reported:
         if not reported:
             add("error", "description-missing", "the description field is required" if text in (None, "") else "the description must be text")
         return
-    text = text.strip()
+    whole, text = len(text), text.strip()
     report.description = text
     if len(text) > 1024:
         add("error", "description-too-long", f"the description has {len(text)} characters; the limit is 1024")
+    elif whole > 1024:  # the line break at the end of a | block, for one
+        add("info", "description-too-long", f"the description has {len(text)} characters, and {whole} with the white space at its ends, which the reference tool "
+                                            "skills-ref counts too; the limit is 1024")
     if tag := TAG.search(text):
         add("warning", "description-tags", f"the Claude API refuses a description with a tag in it, such as {tag[0][:40]}; write it without the angle brackets")
     if sum(3 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text) < 60:  # a Chinese character says more than a letter
@@ -614,7 +618,7 @@ def _check_evals(folder: Path, name: str | None, report: Report) -> None:
             add("evals-prompt", f"{label} has no prompt")
         if not isinstance(case.get("expected_output"), str) or not case["expected_output"].strip():
             add("evals-expected", f"{label} does not describe the expected output")
-        files = case.get("files") or []
+        files = [] if case.get("files") is None else case["files"]
         if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
             add("evals-files", f"{label}: files must be a list of paths")
             files = []
@@ -671,11 +675,13 @@ def validate_skill(folder: Path) -> Report:
             continue
         report.issues.append(Issue("warning", "front-matter-style", message, line=number))
     for number, message in parsed.remarks:
-        if parsed.owner(number) == "metadata":  # elsewhere a mapping is a mistake of its own
-            report.issues.append(Issue("info", "front-matter-style", message, line=number))
+        report.issues.append(Issue("info", "front-matter-style", message, line=number))
     reported = {parsed.owner(number) for number, _ in parsed.problems}  # one message for one mistake
+    if parsed.unread:
+        reported |= {"name", "description"}  # nobody knows whether they are there
     for key in unknown:
-        report.issues.append(Issue("error", "unknown-field", f"'{key}' is not a field of the Agent Skills specification", line=parsed.lines.get(key)))
+        spaces = f"; its name holds {signs(found)}, which looks like a space" if (found := SPACES.findall(key)) else ""
+        report.issues.append(Issue("error", "unknown-field", f"'{key}' is not a field of the Agent Skills specification{spaces}", line=parsed.lines.get(key)))
     _check_name(data.get("name"), folder, report, parsed.lines.get("name"), "name" in reported)
     chosen = str(data.get("disable-model-invocation")).lower() != "true"  # such a skill is started by a person
     _check_description(data.get("description"), report, parsed.lines.get("description"), "description" in reported, chosen)
@@ -696,8 +702,8 @@ def validate_skill(folder: Path) -> Report:
     body = parsed.body
     report.lines = len(body.splitlines())
     report.tokens = estimate_tokens(body)
-    if not body.strip():
-        report.issues.append(Issue("error", "empty-body", "the skill has no instructions after the front matter"))
+    if not body.strip():  # the specification asks for nothing there, and its reference tool takes such a skill
+        report.issues.append(Issue("warning", "empty-body", "the skill has no instructions after the front matter"))
     if report.lines > MAX_LINES:
         report.issues.append(Issue("warning", "long-body", f"{report.lines} lines; keep SKILL.md under {MAX_LINES} and move details to references/"))
     if report.tokens > MAX_TOKENS:

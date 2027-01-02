@@ -23,8 +23,11 @@ import math
 import statistics
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from os.path import lexists
 from pathlib import Path
 from typing import Any
+
+from ._console import one_line
 
 BASELINES = ("without_skill", "old_skill", "baseline")
 RESULTS = ("assertion_results", "expectations")  # as the evaluation guide and as the skill-creator of Anthropic call them
@@ -106,12 +109,16 @@ def _amount(value: object, whole: bool = False) -> float | None:
 
 
 def _marks(grading: dict[str, Any], path: Path, run: Run, problems: list[str]) -> None:
-    key = next((key for key in RESULTS if grading.get(key) is not None), RESULTS[0])
-    results = grading.get(key) or []
-    if not isinstance(results, list) or not all(isinstance(r, dict) for r in results):
-        problems.append(f"{path}: {key} must be a list of objects")
+    lists = {key: grading[key] for key in RESULTS if grading.get(key) is not None}
+    for key, results in lists.items():
+        if not isinstance(results, list) or not all(isinstance(r, dict) for r in results):
+            problems.append(f"{path}: {key} must be a list of objects")
+            return
+    told = [results for results in lists.values() if results]
+    if len({json.dumps([(r.get("text"), r.get("passed")) for r in results]) for results in told}) > 1:
+        problems.append(f"{path}: {' and '.join(RESULTS)} do not say the same; leave one of them out")
         return
-    for i, result in enumerate(results, 1):
+    for i, result in enumerate(told[0] if told else [], 1):
         text = label = str(result.get("text") or f"assertion {i}")
         number = 2
         while label in run.assertions or label in run.ungraded:
@@ -154,10 +161,12 @@ def _summary(grading: dict[str, Any], path: Path, run: Run, problems: list[str])
 def _run(eval_name: str, config: str, folder: Path, problems: list[str]) -> Run:
     run = Run(eval_name, config, folder, 0, 0, None, None)
     path, clock = folder / "grading.json", folder / "timing.json"
-    grading = _load(path, problems) if path.exists() else {}
+    grading = _load(path, problems) if lexists(path) else {}
     _marks(grading, path, run, problems)
     _summary(grading, path, run, problems)
-    timing, where = (_load(clock, problems), clock) if clock.exists() else (grading.get("timing") or {}, path)
+    timing, where = (_load(clock, problems), clock) if lexists(clock) else (grading.get("timing"), path)
+    if timing is None:
+        timing = {}
     if not isinstance(timing, dict):
         problems.append(f"{path}: timing must be an object")
         return run
@@ -167,15 +176,17 @@ def _run(eval_name: str, config: str, folder: Path, problems: list[str]) -> Run:
             amounts[key] = _amount(timing.get(key), whole=key == "total_tokens")
         except ValueError as error:
             problems.append(f"{where}: {key}: {error}")
-    milliseconds, tokens = amounts.get("duration_ms"), amounts.get("total_tokens")
-    run.seconds = amounts.get("total_duration_seconds") if milliseconds is None else milliseconds / 1000
+    milliseconds, seconds, tokens = (amounts.get(key) for key in ("duration_ms", "total_duration_seconds", "total_tokens"))
+    if milliseconds is not None and seconds is not None and abs(milliseconds / 1000 - seconds) > 1:  # less is rounding
+        problems.append(f"{where}: duration_ms says {milliseconds / 1000:g} s and total_duration_seconds {seconds:g} s; leave one of them out")
+    run.seconds = seconds if milliseconds is None else milliseconds / 1000
     run.tokens = None if tokens is None else int(tokens)
     return run
 
 
 def _ran(folder: Path) -> bool:
-    """Whether a folder is that of a run, graded or not."""
-    return folder.is_dir() and ((folder / "grading.json").exists() or (folder / "timing.json").exists() or (folder / "outputs").is_dir())
+    """Whether a folder is that of a run, graded or not. A link that leads nowhere is there, and reading it says so."""
+    return folder.is_dir() and (lexists(folder / "grading.json") or lexists(folder / "timing.json") or (folder / "outputs").is_dir())
 
 
 def collect(iteration: Path) -> list[Run]:
@@ -185,15 +196,16 @@ def collect(iteration: Path) -> list[Run]:
     for eval_dir in sorted(p for p in Path(iteration).iterdir() if p.is_dir()):
         for config_dir in sorted(p for p in eval_dir.iterdir() if p.is_dir()):
             folders = [p for p in sorted(config_dir.iterdir()) if _ran(p)]
-            if (config_dir / "grading.json").exists() or (not folders and _ran(config_dir)):
+            if lexists(config_dir / "grading.json") or (not folders and _ran(config_dir)):
                 folders.insert(0, config_dir)
             runs += [_run(eval_dir.name, config_dir.name, folder, problems) for folder in folders]
     if problems:
-        raise ValueError(problems[0] if len(problems) == 1 else "\n  ".join([f"{len(problems)} values cannot be results:", *problems]))
+        named = [one_line(problem) for problem in problems]
+        raise ValueError(named[0] if len(named) == 1 else "\n  ".join([f"{len(named)} values cannot be results:", *named]))
     if not runs:
-        raise ValueError(f"no grading.json files under {iteration}")
+        raise ValueError(one_line(f"no grading.json files under {iteration}"))
     if not any(run.total for run in runs):
-        raise ValueError(f"no mark in any grading.json under {iteration}, the first one missing in {runs[0].path}")
+        raise ValueError(one_line(f"no mark in any grading.json under {iteration}, the first one missing in {runs[0].path}"))
     return runs
 
 
@@ -225,6 +237,22 @@ def _mean(tasks: list[tuple[float, int]]) -> float:
     return sum(difference * weight for difference, weight in tasks) / sum(weight for _, weight in tasks)
 
 
+def _student(free: int) -> float:
+    """How far from 0 Student's t stays in 95% of all cases, for two or more degrees of freedom. Its distribution is then
+    a finite sum (Abramowitz and Stegun 26.7.3 and 26.7.4)."""
+    low, high, odd = 1.9, 13.0, free % 2
+    while high - low > 1e-9:
+        middle = (low + high) / 2
+        angle = math.atan(middle / math.sqrt(free))
+        part = total = math.cos(angle) if odd else 1.0
+        for k in range(2 + odd, free - 1, 2):
+            part *= (k - 1) / k * math.cos(angle) ** 2
+            total += part
+        inside = 2 / math.pi * (angle + math.sin(angle) * total) if odd else math.sin(angle) * total
+        low, high = (middle, high) if inside < 0.95 else (low, middle)
+    return (low + high) / 2
+
+
 def _interval(tasks: list[tuple[float, int]]) -> tuple[float, float] | None:
     """The 95% interval of the mean difference. It comes from how much the tasks differ among themselves, because runs
     of one task are alike: the t interval of paired differences, with the tasks as clusters."""
@@ -232,10 +260,7 @@ def _interval(tasks: list[tuple[float, int]]) -> tuple[float, float] | None:
     spread = math.sqrt(sum((weight * (difference - mean)) ** 2 for difference, weight in tasks))
     if count < FEWEST or spread < 1e-12:
         return None
-    z, free = statistics.NormalDist().inv_cdf(0.975), count - 1
-    t = (z + (z**3 + z) / (4 * free) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * free**2)  # the quantile of Student's t,
-         + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * free**3))  # by its expansion around the normal one
-    reach = t * spread / sum(weight for _, weight in tasks) * math.sqrt(count / free)
+    reach = _student(count - 1) * spread / sum(weight for _, weight in tasks) * math.sqrt(count / (count - 1))
     return mean - reach, mean + reach
 
 
@@ -317,7 +342,7 @@ def to_text(result: dict[str, Any]) -> str:
         if config == "delta":
             continue
         rate, secs, toks = data["pass_rate"], data["time_seconds"], data["tokens"]
-        part = f"{config:<14} {data['runs']:>3} {'run ' if data['runs'] == 1 else 'runs'}  pass rate " + ("not graded" if rate["mean"] is None else f"{rate['mean']:.0%}")
+        part = f"{one_line(config):<14} {data['runs']:>3} {'run ' if data['runs'] == 1 else 'runs'}  pass rate " + ("not graded" if rate["mean"] is None else f"{rate['mean']:.0%}")
         if rate["stddev"] is not None:
             part += f" (sd {rate['stddev']:.2f})"
         if secs["mean"] is not None:
@@ -327,7 +352,7 @@ def to_text(result: dict[str, Any]) -> str:
         lines.append(part)
     compared = result.get("compared", {})
     if compared and not compared["evals"]:
-        lines.append(f"difference: no task has graded runs of both {compared['primary']} and {compared['baseline']}")
+        lines.append(one_line(f"difference: no task has graded runs of both {compared['primary']} and {compared['baseline']}"))
     elif compared:
         lines += _difference_lines(summary["delta"], compared)
     lists = {"passed only with the skill": "skill_only", "passed only without the skill (check these)": "baseline_only",
@@ -340,7 +365,7 @@ def to_text(result: dict[str, Any]) -> str:
     for title, items in found.items():
         if items:
             lines.append(f"\n{title}:")
-            lines.extend(f"  {item}" for item in items)
+            lines.extend(f"  {one_line(item)}" for item in items)
     return "\n".join(lines)
 
 

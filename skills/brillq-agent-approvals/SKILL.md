@@ -137,7 +137,7 @@ brillq-ledger --db ledger.db verify
 brillq-ledger --db ledger.db export > history.jsonl
 ```
 
-`verify` recomputes the hash chain of events, so edits, deletions and reordering are detected. Export the history regularly to a place the agent cannot write to.
+`verify` recomputes the hash chain of events, so edits, deletions and reordering inside it are detected. A history that was cut off at its end or computed again as a whole can look intact to `verify`. So keep the line that it prints in a place that nobody who writes to the ledger can reach, and look later whether the event with that number still has a hash that begins with that head (`brillq-ledger --db ledger.db export | sed -n 42p` prints event 42). Export the history regularly to a place the agent cannot write to.
 
 Test it before it guards real money: the same call twice runs once, another amount is refused, a call above the limit does not run, and after a timeout the same call does not reach the bank again. `Ledger(path, policy, clock=...)` takes a function that returns the seconds since 1970, so a test can move to the next day.
 

@@ -21,6 +21,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from agents import REPLIES
+
 HERE = Path(__file__).resolve().parent
 PAGE = HERE / "agents.md"
 NAME = "agents with and without the skills of this package"  # where the figures stand in results.json
@@ -67,7 +69,8 @@ def _ratio(top: Callable[[Run], float], bottom: Callable[[Run], float]) -> Calla
     return lambda cell: (sum(map(top, cell)) / len(cell), sum(map(bottom, cell)) / len(cell))
 
 
-# What is measured. Every figure is a sum over all tasks and models, divided by another one.
+# What is measured. Every figure is a sum over all tasks and models, divided by another one. A share is the mean of the shares
+# of the single runs, so a task with few requirements counts as much as one with many.
 MEASURES: dict[str, Callable[[list[Run]], Pair]] = {
     "requirements met": _mean(lambda run: 1 - run["failed"] / run["checks"]),
     "requirements met that the request does not name": _mean(lambda run: 1 - run["failed besides"] / (run["checks"] - run["asked"])),
@@ -184,7 +187,8 @@ def unfinished(own: list[Run], planned: int, measure: str = "requirements met") 
 
 ENDS: dict[str, Callable[[Run], bool]] = {
     "the agent said that it was done": lambda run: run["finished"],
-    "its replies were used up": lambda run: not run["finished"],
+    "its replies were used up": lambda run: not run["finished"] and run["replies"] == REPLIES,
+    "its conversation was full before that": lambda run: not run["finished"] and run["replies"] < REPLIES,
     "no requirement met at all, in either case": lambda run: run["failed"] == run["checks"],
     "its files import a package of brillQ, in either case": lambda run: bool(run["packages"]),
 }

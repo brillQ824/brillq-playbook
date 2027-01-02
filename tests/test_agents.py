@@ -10,6 +10,7 @@ import contextlib
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -419,7 +420,8 @@ def test_short_requests_have_figures_of_their_own(tmp_path, monkeypatch):
         "3 tasks, 3 models, 3 runs of each", "3 tasks, by model: requirements met", "3 tasks, by skill: requirements met", "3 tasks, one by one: requirements met",
         "3 tasks, how the runs ended", "the right one of ten skills chosen", "4 short requests, 2 models, 3 runs of each",
         *(f"4 short requests, {what}: {effect.BESIDES}" for what in ("by model", "by skill", "one by one")), "4 short requests, how the runs ended"]
-    assert made[4][1:] == [["the agent said that it was done", 27, 27, "90.0%", "90.0%"], ["its replies were used up", 0, 0, "-", "-"], ["no requirement met at all, in either case", 0, 0, "-", "-"],
+    assert made[4][1:] == [["the agent said that it was done", 27, 27, "90.0%", "90.0%"], ["its replies were used up", 0, 0, "-", "-"],
+                            ["its conversation was full before that", 0, 0, "-", "-"], ["no requirement met at all, in either case", 0, 0, "-", "-"],
                             ["its files import a package of brillQ, in either case", 0, 0, "-", "-"]]
     assert made[7][1] == ["a", "66.7%", "16.7%", "+50.0", "+50.0 to +50.0", "75.0%", "75.0%", "0.0%", "0.0%", "+0.0%"]
     old = "\n\n".join(f"| {re.sub('[0-9]+', '99', rows[0][0])} | old |\n|---|---:|\n| old | 1 |" for rows in made)
@@ -434,6 +436,32 @@ def test_short_requests_have_figures_of_their_own(tmp_path, monkeypatch):
     monkeypatch.setattr(effect, "runs", lambda folder: [])
     with pytest.raises(ValueError, match="holds no runs"):
         effect.figures(tmp_path)
+
+
+def test_a_run_that_was_stopped_is_told_by_what_stopped_it():
+    found = [run_of("a", "x/1", 1, True, 0, replies=agents.REPLIES), run_of("a", "x/1", 2, True, 6, finished=False, replies=agents.REPLIES),
+             run_of("a", "x/1", 3, True, 8, finished=False, replies=agents.REPLIES - 2)]
+    ends = effect.endings(found, "requirements met")
+    assert [(end, own["with"]) for end, own in list(ends.items())[:3]] == [
+        ("the agent said that it was done", {"runs": 1, "requirements met": 1.0}), ("its replies were used up", {"runs": 1, "requirements met": 0.4}),
+        ("its conversation was full before that", {"runs": 1, "requirements met": 0.2})]
+
+
+def test_the_pages_say_how_far_the_skills_differ_from_those_that_the_agents_read():
+    """Counted with git. A copy without the history of the repository cannot tell."""
+    readme, page = ((ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "validation/agents.md"))
+    [commit] = set(re.findall(r"in commit \[`(\w+)`\]", readme + page))
+    try:
+        found = subprocess.run(["git", "-C", str(ROOT), "diff", "--numstat", commit, "--", "skills/*/SKILL.md"], capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        pytest.skip("git is not installed")
+    if found.returncode:
+        pytest.skip("the commit that the agents read is not in this copy")
+    number = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+    lines = {line.split("/")[1]: int(line.split("\t")[0]) for line in found.stdout.splitlines()}
+    assert f"In the package {number[len(lines)]} skills differ from it, in {number[sum(lines.values())]} lines." in page
+    assert all(f"`{skill}` in {number[count]}: " in page for skill, count in lines.items())
+    assert f"In the package {number[len(lines)]} of them" in readme and f"differ from that in [{number[sum(lines.values())]} lines]" in readme
 
 
 def test_what_the_checks_said_before_they_were_corrected():
@@ -473,12 +501,25 @@ def test_the_page_shows_the_stored_figures():
     shown = "\n".join(effect.markdown(rows) for rows in effect.tables(stored))
     section = re.search(r"(?s)## 🧪 Do agents work better with the skills\?\n.*?(?=\n## )", (ROOT / "README.md").read_text(encoding="utf-8"))[0]
     told = re.sub(r"(?m)^\|.*", "", page) + re.sub(r"<[^>]+>", "", section)  # what the picture says stands in tests/test_project.py
+    runs = effect.runs(ROOT / "validation")
+    long, short = (effect.finished([run for run in runs if run["task"].startswith(effect.SHORT) == kind])[0] for kind in (False, True))
+    together = []  # the requirements counted over all runs, which is not the mean over the runs
+    for own, asked in ((long, 0), (short, 1)):
+        for arm in ([run for run in own if run["skill"] == skill] for skill in (True, False)):
+            of = sum(run["checks"] - asked * run["asked"] for run in arm)
+            together.append((of - sum(run["failed besides" if asked else "failed"] for run in arm), of))
+    (one, of), (two, _), (three, left), (four, _) = together
+    assert f"{one:,.0f} of {of:,.0f} requirements of the long tasks were met with the skill and {two:,.0f} without it ({one / of:.1%} and {two / of:.1%})" in page
+    assert f"{three:,.0f} and {four:,.0f} of {left:,.0f} ({three / left:.1%} and {four / left:.1%})" in page
     shares = re.compile(r"\d+(?:\.\d+)?%")
-    assert set(shares.findall(told)) - {"95%"} <= set(shares.findall(shown)), "every share in the words stands in a table"
+    assert set(shares.findall(told)) - {"95%", *(f"{met / all_:.1%}" for met, all_ in together)} <= set(shares.findall(shown)), "every share in the words stands in a table"
+    ended = [[sum(end(run) for run in own) for own in (long, short)] for end in [*effect.ENDS.values()][1:3]]
+    assert f"{ended[0][0]} and {ended[0][1]} times because its six replies were used up, {ended[1][0]} times and twice because" in page and ended[1][1] == 2
+    assert f"In {sum(map(sum, ended))} of {len(long + short)} runs the agent was stopped" in section
+    assert f"{sum(ended[0])} had used up their six replies, {sum(ended[1])} the {agents.MEMORY:,} tokens" in section and agents.REPLIES == 6
     changed = stored["requests that do not say everything"]["before checks were corrected"]["verdicts changed"]
     met, missed = ([*own.values()] for own in changed.values())
     assert f"{sum(met)} verdicts went from missed to met, {met[0]} with the skill and {met[1]} without it, and {sum(missed)} the other way" in page
-    short = [run for run in effect.runs(ROOT / "validation") if run["task"].startswith(effect.SHORT)]
     assert f"in {sum(not run['finished'] for run in short)} of the {len(short)} on short requests" in page
 
 

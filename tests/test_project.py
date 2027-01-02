@@ -108,3 +108,12 @@ def test_the_measured_figures_are_shown_as_they_are():
         assert f'src="docs/{name}-light.svg" alt="{sheet.verdict} {picture["describe"](sheet)}"' in shown[name]
     percentages = re.compile(r"\d+(?:\.\d+)?%")
     assert set(percentages.findall(shown["measured"])) <= set(percentages.findall(picture["describe"]() + read("validation/README.md")))
+
+
+@pytest.mark.skipif(not (ROOT / ".github").is_dir(), reason="the source archive has no pictures")
+@pytest.mark.parametrize("name,command", [("result", ["demo"]), ("more", ["validate", str(ROOT / "skills")])])
+def test_the_pictures_show_the_skills_as_they_are(tmp_path, name, command):
+    for theme in ("light", "dark"):
+        drawn = tmp_path / f"{name}-{theme}.svg"
+        assert main([*command, "--report", str(drawn)]) == 0
+        assert read(f"docs/{name}-{theme}.svg") == drawn.read_text(encoding="utf-8"), f"brillq-playbook {command[0]} --report draws it again"

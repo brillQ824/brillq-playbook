@@ -4,12 +4,14 @@ Nothing is deleted: a skill folder that was changed locally, or that this
 package did not install, is left alone unless ``force`` is given, and then it
 is moved to a ``.skill-backups`` folder next to the skills folder. A skill is
 copied completely before it takes its place, so an interrupted install leaves
-the folder as it was.
+the folder as it was. The only folders that are removed are working folders of
+an install, which are known by a note that the install put into them.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -23,9 +25,11 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from ._console import one_line
 from .frontmatter import parse
 
 PACKAGE = "brillq-playbook"
+NOTE = f".{PACKAGE}-working-folder"  # a file in every working folder of an install, by which one that was left behind is known
 TARGETS = {"agents": Path(".agents") / "skills", "claude": Path(".claude") / "skills"}
 IGNORED = {"__pycache__", ".DS_Store"}
 
@@ -109,7 +113,7 @@ class Result:
     backup: Path | None = None
 
     def __str__(self) -> str:
-        return f"{self.skill:<34} {self.status}" + (f": {self.detail}" if self.detail else "")
+        return f"{self.skill:<34} {self.status}" + (f": {one_line(self.detail)}" if self.detail else "")
 
 
 def _manifest_path(target: Path) -> Path:
@@ -151,12 +155,14 @@ def _copy(source: Path, dest: Path) -> None:
 
 @contextlib.contextmanager
 def _staging(target: Path) -> Iterator[Path]:
-    """A hidden working folder on the same disk as the skills, removed afterwards."""
-    for left in target.glob(f".{PACKAGE}-*"):  # by a process that was killed
-        if left.is_dir() and time.time() - left.stat().st_mtime > 86400:
+    """A hidden working folder on the same disk as the skills, removed afterwards. One that a killed install left
+    behind goes a day later. It is known by the note in it: a folder of the user's with such a name stays."""
+    for left in target.glob(f".{PACKAGE}-*"):
+        if (left / NOTE).is_file() and time.time() - left.stat().st_mtime > 86400:
             shutil.rmtree(left, ignore_errors=True)
     folder = Path(tempfile.mkdtemp(prefix=f".{PACKAGE}-", dir=target))
     try:
+        (folder / NOTE).write_text(f"A working folder of {PACKAGE} install. The next install removes it when it is a day old.\n", encoding="utf-8")
         yield folder
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -167,7 +173,12 @@ def _move(source: Path, dest: Path) -> None:
         os.symlink(source.resolve(), dest, target_is_directory=source.is_dir())
         source.unlink()
     else:
-        shutil.move(str(source), str(dest))
+        try:
+            os.rename(source, dest)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise  # a folder that cannot be moved stays, and no copy of it is left at the other place
+            shutil.move(str(source), str(dest))  # to another disk
 
 
 def _put(skill: Skill, target: Path, backup: Path | None = None) -> None:

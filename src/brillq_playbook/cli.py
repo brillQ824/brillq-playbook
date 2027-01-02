@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from . import __version__
-from ._console import echo, report_option, run_cli, save_report
+from ._console import echo, one_line, report_option, run_cli, save_report
 from .benchmark import collect, summarize, to_text
 from .install import TARGETS, Skill, bundled, get, install, status, target_dir
 from .validate import validate
@@ -26,6 +27,17 @@ examples:
 
 def _count(number: int, word: str) -> str:
     return f"{number} {word}{'' if number == 1 else 's'}"
+
+
+def _free(path: Path) -> Path:
+    """The place for benchmark.json: a name that is free, an empty file or a benchmark that this tool wrote before. Any
+    other file is left as it is, as with --report, so that a slip of the hand cannot cost a grading or a note."""
+    if path.is_file():
+        with path.open(encoding="utf-8", errors="replace") as file:
+            begins = file.read(200)
+        if begins and not re.match(r'\s*\{\s*"run_summary"', begins):
+            raise ValueError(one_line(f"{path} is there and is not a benchmark of this tool, so it is not written over; give another name with --out"))
+    return path
 
 
 def _get(name: str) -> Skill:
@@ -74,7 +86,7 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("iteration", help="an iteration folder of an eval workspace")
     p.add_argument("--primary", help="configuration measured (default: with_skill or the first one)")
     p.add_argument("--baseline", help="configuration compared against (default: without_skill or old_skill)")
-    p.add_argument("--out", help="where to write benchmark.json (default: inside the iteration folder)")
+    p.add_argument("--out", help="where to write benchmark.json (default: inside the iteration folder); no other file is written over")
     p.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
 
@@ -96,14 +108,14 @@ def _main(argv: list[str] | None = None) -> int:
     if args.cmd == "install":
         chosen = [_get(name) for name in args.skills] if args.skills else bundled()
         where = _where(args)
-        echo(f"{'would install into' if args.dry_run else 'installing into'} {where}")
+        echo(f"{'would install into' if args.dry_run else 'installing into'} {one_line(where)}")
         results = install(chosen, where, __version__, force=args.force, dry_run=args.dry_run)
         for result in results:
             echo(f"  {result}")
         return 1 if any(r.status == "skipped" for r in results) else 0
     if args.cmd == "status":
         where = _where(args)
-        echo(where)
+        echo(one_line(where))
         for result in status(bundled(), where, __version__):
             echo(f"  {result}")
         return 0
@@ -126,7 +138,7 @@ def _main(argv: list[str] | None = None) -> int:
                 if args.quiet and not report.issues:
                     continue
                 state = "ok" if report.ok else "invalid"
-                echo(f"{report.name or report.path.name} ({report.path}): {state}, about {report.tokens:,} tokens, {report.lines} lines")
+                echo(f"{one_line(report.name or report.path.name)} ({one_line(report.path)}): {state}, about {report.tokens:,} tokens, {report.lines} lines")
                 order = {"error": 0, "warning": 1, "info": 2}
                 for issue in sorted(report.issues, key=lambda i: (order[i.level], i.file, i.line or 0)):
                     echo(f"  {issue}")
@@ -135,12 +147,12 @@ def _main(argv: list[str] | None = None) -> int:
             echo(f"{_count(len(reports), 'skill')}, {_count(errors, 'error')}, {_count(warnings, 'warning')}")
         fail = {"error": ("error",), "warning": ("error", "warning")}[args.fail_on]
         return 1 if any(i.level in fail for r in reports for i in r.issues) else 0
+    out = _free(Path(args.out) if args.out else Path(args.iteration) / "benchmark.json")  # before any work is done
     summary = summarize(collect(Path(args.iteration)), args.primary, args.baseline)
-    out = Path(args.out) if args.out else Path(args.iteration) / "benchmark.json"
     out.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     echo(json.dumps(summary, indent=2, ensure_ascii=False) if args.json else to_text(summary))
     if not args.json:
-        echo(f"\nwritten to {out}")
+        echo(f"\nwritten to {one_line(out)}")
     return 0
 
 

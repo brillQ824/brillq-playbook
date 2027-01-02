@@ -46,7 +46,7 @@ brillq-culprit analyze run.json --question "the task" --expected "the correct an
 
 It names the three most probable causes, each with its evidence and an estimated chance. Evidence is: failed or empty tool calls (blamed on the step that made the call), calls that were requested and never executed, agents proceeding on assumptions, placeholder or simulated data, values no earlier step or tool produced, failures treated as success, repeated actions, and with the correct answer, where the wrong value first appeared and where a correct value was available but not used. Mark agents that only run tools with `--tool-agent name`, so their failures are blamed on the agent that asked for them, and tools that return nothing when all is well with `--silent-tool name`.
 
-It speaks of a "Decisive step" when it has evidence and a chance of 50% or more, otherwise of a "Possible cause", which is a lead and no finding. "No evidence in the log" means that only the kind of step speaks for it. When you know which calls solve the task, from a test or a run that went well, `--expected-calls calls.json` compares the run with them; that finds wrong decisions whose calls succeeded.
+It speaks of a "Decisive step" when it has strong evidence (a proof, or two kinds of signs that agree) and a chance of 50% or more, otherwise of a "Possible cause", which is a lead and no finding. "No evidence in the log" means that only the kind of step speaks for it. When you know which calls solve the task, from a test or a run that went well, `--expected-calls calls.json` compares the run with them; that finds wrong decisions whose calls succeeded.
 
 For mistakes that leave no textual trace (the wrong link chosen, the wrong plan), add a model judge that chooses among the shortlisted steps:
 

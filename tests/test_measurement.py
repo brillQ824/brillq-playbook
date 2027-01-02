@@ -97,6 +97,7 @@ def test_random_front_matters_are_read_as_a_parser_reads_them(module):
     front = module("front_matter")
     counts = front.compare((99, 500))
     assert sum(counts.values()) == 500 and set(counts) <= {front.SAME, front.BOTH, front.LISTS, front.OURS_UNUSUAL}
+    assert set("\u00a0\u3000\u0085\u2028\x1b") < set(front.DAMAGE)  # odd spaces, ends of a line for some parsers only, a control character
 
 
 def test_what_counts_as_a_report_about_a_rule(tmp_path, module):

@@ -815,6 +815,10 @@
         "findings": 128,
         "skills": 128
       },
+      "warning: empty-body": {
+        "findings": 1,
+        "skills": 1
+      },
       "warning: evals-assertions": {
         "findings": 17,
         "skills": 3
@@ -953,6 +957,10 @@
         "findings": 251,
         "skills": 251
       },
+      "warning: empty-body": {
+        "findings": 1,
+        "skills": 1
+      },
       "warning: evals-assertions": {
         "findings": 43,
         "skills": 7
@@ -1034,7 +1042,7 @@
   },
   "findings read by hand": {
     "a sample of all errors and warnings": {
-      "findings": 439,
+      "findings": 440,
       "read": 40,
       "overstated": 1,
       "true": 39,
@@ -1336,8 +1344,8 @@
     "can be read both ways": {
       "nothing after the front matter": {
         "brillQ Playbook": {
-          "error": 100,
-          "warning": 0
+          "error": 0,
+          "warning": 100
         },
         "skills-ref": {
           "error": 0,
@@ -1430,10 +1438,10 @@
   },
   "random front matters": {
     "made": 20000,
-    "read the same by both": 6882,
-    "refused by both": 10143,
-    "with a list or a deeper mapping, and reported": 2502,
-    "refused by the library only, with a tag, an anchor, a key twice or a lone ? or -": 473,
+    "read the same by both": 6825,
+    "refused by both": 10045,
+    "with a list or a deeper mapping, and reported": 2576,
+    "refused by the library only, with a tag, an anchor, a key twice, a lone ? or - or a sign that parsers of YAML 1.1 and 1.2 read differently": 554,
     "with a list or a deeper mapping, and not reported": 0,
     "refused by the library only": 0,
     "refused by PyYAML only": 0,
@@ -3316,12 +3324,22 @@
         },
         "its replies were used up": {
           "with": {
-            "runs": 116,
-            "requirements met": 0.279
+            "runs": 82,
+            "requirements met": 0.2988
           },
           "without": {
-            "runs": 109,
-            "requirements met": 0.2823
+            "runs": 75,
+            "requirements met": 0.3114
+          }
+        },
+        "its conversation was full before that": {
+          "with": {
+            "runs": 34,
+            "requirements met": 0.2311
+          },
+          "without": {
+            "runs": 34,
+            "requirements met": 0.2183
           }
         },
         "no requirement met at all, in either case": {
@@ -5413,8 +5431,18 @@
             "requirements met that the request does not name": 0.2258
           },
           "without": {
-            "runs": 26,
-            "requirements met that the request does not name": 0.2772
+            "runs": 24,
+            "requirements met that the request does not name": 0.2934
+          }
+        },
+        "its conversation was full before that": {
+          "with": {
+            "runs": 0,
+            "requirements met that the request does not name": null
+          },
+          "without": {
+            "runs": 2,
+            "requirements met that the request does not name": 0.0833
           }
         },
         "no requirement met at all, in either case": {

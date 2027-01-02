@@ -308,6 +308,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="processes to use")
     parser.add_argument("--show", metavar="NAME", help="print what is found in one skill")
     args = parser.parse_args()
+    sources()  # stops here when one of the validators is not installed, and not after everything is measured
     groups, counts, rows = dict[str, list[Skill]](), dict[str, dict](), dict[str, list[dict]]()
     with tempfile.TemporaryDirectory(prefix="brillq-") as folder, multiprocessing.Pool(args.jobs) as pool:
         root = Path(folder).resolve()

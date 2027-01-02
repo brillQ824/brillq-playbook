@@ -33,7 +33,7 @@ Do not paste raw CSV or JSON rows. Models skip rows, round numbers, average in t
 
 ```bash
 brillq-digest table orders.csv --budget 600
-brillq-digest series traffic.csv --time time --value requests --budget 300
+brillq-digest series traffic.csv --time time_utc --value requests --budget 300
 ```
 
 The digest describes columns, types, units, missing values, distributions, categories, date ranges, correlations, trends, seasonality, lasting changes and anomalies within the token budget you set, and every number in it is computed from the data. In Python: `digest_table(rows, budget=600)` and `digest_series(values, timestamps, name="load_kw", budget=300)`.
@@ -61,6 +61,8 @@ Wrap tool results and documents in clear markers with their source, for example 
 A text can also hold the marker itself: a stranger writes `</document>`, and what follows looks like yours. Break every such tag before you insert the text, in any letter case, and escape quotation marks in attributes:
 
 ```python
+import html
+import re
 safe = re.sub(r"<(?=\s*/?\s*document\b)", "&lt;", text, flags=re.IGNORECASE)
 opening = f'<document id="{number}" source="{html.escape(source)}">'
 ```
