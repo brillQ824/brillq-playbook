@@ -919,7 +919,8 @@ def test_commands_and_imports_in_the_skills_run(skill, tmp_path, monkeypatch):
         pytest.skip(f"not installed: {', '.join(missing)}")
     files, names = _supposed(skill.name.removeprefix("brillq-agent-"))
     for file in skill.path.glob("evals/files/*"):
-        shutil.copy(file, tmp_path)
+        if file.is_file():  # an installed package has a folder __pycache__ there
+            shutil.copy(file, tmp_path)
     for name, content in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(content, encoding="utf-8")
